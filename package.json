@@ -1,0 +1,20 @@
+{
+  "name": "dsa-adventure",
+  "version": "0.3.1",
+  "description": "DSA Adventure v3 - Dual-Mode Data Structures & Algorithms Learning Platform with Independent Adventure Mode, Instructor Classrooms, Weighted Gradebooks, and CSV Export",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "db:init": "node src/db/initDb.js",
+    "db:reset": "node src/db/initDb.js --reset",
+    "db:clean": "node src/db/initDb.js --reset --clean"
+  },
+  "dependencies": {
+    "bcryptjs": "^2.4.3",
+    "dotenv": "^16.4.5",
+    "express": "^4.19.2",
+    "jsonwebtoken": "^9.0.2",
+    "pg": "^8.12.0"
+  }
+}

@@ -1,0 +1,454 @@
+const pool = require('../db/pool');
+const AuthService = require('../services/AuthService');
+const ProgressService = require('../services/ProgressService');
+const ClassroomService = require('../services/ClassroomService');
+const GameService = require('../services/GameService');
+
+// Classrooms and gradebook
+exports.listClassrooms = async (req, res, next) => {
+  try {
+    const classes = await ClassroomService.getAllClassesForInstructor();
+    res.json(classes);
+  } catch (err) {
+    next(err);
+  }
+};
+
+exports.createClassroom = async (req, res, next) => {
+  try {
+    const { title, section, description, joinCode, missionWeight = 50, quizWeight = 50 } = req.body;
+    const classroom = await ClassroomService.createClassroom(
+      req.user.userId,
+      title,
+      section,
+      description,
+      joinCode,
+      missionWeight,
+      quizWeight
+    );
+    res.status(201).json(classroom);
+  } catch (err) {
+    next(err);
+  }
+};
+
+exports.updateClassroomWeights = async (req, res, next) => {
+  try {
+    const classroomId = Number(req.params.classroomId);
+    const { missionWeight, quizWeight } = req.body;
+    const updated = await ClassroomService.updateClassroomWeights(classroomId, missionWeight, quizWeight);
+    res.json(updated);
+  } catch (err) {
+    next(err);
+  }
+};
+
+exports.deleteClassroom = async (req, res, next) => {
+  try {
+    const classroomId = Number(req.params.classroomId);
+    await pool.query('DELETE FROM classrooms WHERE classroom_id = $1', [classroomId]);
+    res.json({ deleted: true });
+  } catch (err) {
+    next(err);
+  }
+};
+
+exports.getClassroomGradebook = async (req, res, next) => {
+  try {
+    const classroomId = Number(req.params.classroomId);
+    const gradebook = await ClassroomService.getClassroomGradebook(classroomId);
+    res.json(gradebook);
+  } catch (err) {
+    next(err);
+  }
+};
+
+exports.exportClassroomGradebookCsv = async (req, res, next) => {
+  try {
+    const classroomId = Number(req.params.classroomId);
+    const { filename, csv } = await ClassroomService.exportGradebookCsv(classroomId);
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.send(csv);
+  } catch (err) {
+    next(err);
+  }
+};
+
+// Games (classroom and practice)
+exports.listGames = async (req, res, next) => {
+  try {
+    const { rows } = await pool.query(
+      `SELECT g.*, c.title AS classroom_title, c.join_code, t.title AS topic_title,
+              (SELECT COUNT(*)::int FROM game_submissions gs WHERE gs.game_id = g.game_id AND gs.is_correct = TRUE) AS clear_count
+       FROM games g
+       LEFT JOIN classrooms c ON c.classroom_id = g.classroom_id
+       JOIN topics t ON t.topic_id = g.topic_id
+       ORDER BY g.game_id DESC`
+    );
+    res.json(rows);
+  } catch (err) {
+    next(err);
+  }
+};
+
+exports.createGame = async (req, res, next) => {
+  try {
+    const game = await GameService.createGame(req.body);
+    res.status(201).json(game);
+  } catch (err) {
+    next(err);
+  }
+};
+
+exports.deleteGame = async (req, res, next) => {
+  try {
+    const gameId = Number(req.params.gameId);
+    await pool.query('DELETE FROM games WHERE game_id = $1', [gameId]);
+    res.json({ deleted: true });
+  } catch (err) {
+    next(err);
+  }
+};
+
+// Users
+exports.listUsers = async (req, res, next) => {
+  try {
+    const { rows } = await pool.query(
+      'SELECT user_id, name, username, role, is_active, adventure_points, classroom_points FROM users ORDER BY user_id ASC'
+    );
+    res.json(rows);
+  } catch (err) {
+    next(err);
+  }
+};
+
+exports.createUser = async (req, res, next) => {
+  try {
+    const { name, username, password, role = 'STUDENT', isActive = true } = req.body;
+    if (!name || !username || !password) {
+      return res.status(400).json({ error: 'Name, username, and password are required.' });
+    }
+    const cleanRole = String(role || 'STUDENT').trim().toUpperCase() === 'ADMIN' ? 'ADMIN' : 'STUDENT';
+    const cleanUsername = username.trim().toLowerCase();
+    const passwordHash = await AuthService.hashPassword(password);
+    const { rows } = await pool.query(
+      `INSERT INTO users (name, username, password_hash, role, is_active)
+       VALUES ($1, $2, $3, $4, $5)
+       RETURNING user_id, name, username, role, is_active`,
+      [name.trim(), cleanUsername, passwordHash, cleanRole, Boolean(isActive)]
+    );
+    res.status(201).json(rows[0]);
+  } catch (err) {
+    if (err.code === '23505') return res.status(409).json({ error: 'Username already exists.' });
+    next(err);
+  }
+};
+
+exports.updateUser = async (req, res, next) => {
+  try {
+    const userId = Number(req.params.userId);
+    const { name, role, isActive } = req.body;
+    const { rows } = await pool.query(
+      `UPDATE users
+       SET name = COALESCE($1, name),
+           role = COALESCE($2, role),
+           is_active = COALESCE($3, is_active)
+       WHERE user_id = $4
+       RETURNING user_id, name, username, role, is_active`,
+      [name ?? null, role ?? null, typeof isActive === 'boolean' ? isActive : null, userId]
+    );
+    if (rows.length === 0) return res.status(404).json({ error: 'User not found.' });
+    res.json(rows[0]);
+  } catch (err) {
+    next(err);
+  }
+};
+
+// Topics
+exports.createTopic = async (req, res, next) => {
+  try {
+    const { title, description } = req.body;
+    if (!title || !description) {
+      return res.status(400).json({ error: 'Topic title and description are required.' });
+    }
+    const { rows } = await pool.query(
+      'INSERT INTO topics (title, description) VALUES ($1, $2) RETURNING *',
+      [title.trim(), description.trim()]
+    );
+    res.status(201).json(rows[0]);
+  } catch (err) {
+    next(err);
+  }
+};
+
+exports.updateTopic = async (req, res, next) => {
+  try {
+    const topicId = Number(req.params.topicId);
+    const { title, description } = req.body;
+    const { rows } = await pool.query(
+      `UPDATE topics
+       SET title = COALESCE($1, title),
+           description = COALESCE($2, description)
+       WHERE topic_id = $3
+       RETURNING *`,
+      [title ?? null, description ?? null, topicId]
+    );
+    if (rows.length === 0) return res.status(404).json({ error: 'Topic not found.' });
+    res.json(rows[0]);
+  } catch (err) {
+    next(err);
+  }
+};
+
+exports.deleteTopic = async (req, res, next) => {
+  try {
+    const topicId = Number(req.params.topicId);
+    const { rowCount } = await pool.query('DELETE FROM topics WHERE topic_id = $1', [topicId]);
+    if (rowCount === 0) return res.status(404).json({ error: 'Topic not found.' });
+    res.json({ deleted: true });
+  } catch (err) {
+    next(err);
+  }
+};
+
+// Quizzes and questions
+exports.createQuiz = async (req, res, next) => {
+  try {
+    const {
+      topicId,
+      title,
+      mode = 'classroom',
+      classroomId = null,
+      maxPoints = 100,
+      gradingPolicy = 'best',
+      dueAt = null,
+    } = req.body;
+
+    if (!topicId || !title) {
+      return res.status(400).json({ error: 'Topic and quiz title are required.' });
+    }
+    const cleanMode = mode === 'adventure' ? 'adventure' : 'classroom';
+    if (cleanMode === 'classroom' && !classroomId) {
+      return res.status(400).json({ error: 'Target classroom is required for a Course Quiz.' });
+    }
+    const validPolicies = ['best', 'latest', 'first'];
+    const cleanPolicy = validPolicies.includes(gradingPolicy) ? gradingPolicy : 'best';
+
+    const { rows } = await pool.query(
+      `INSERT INTO quizzes (topic_id, mode, classroom_id, title, max_points, grading_policy, due_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)
+       RETURNING *`,
+      [
+        Number(topicId),
+        cleanMode,
+        cleanMode === 'classroom' ? Number(classroomId) : null,
+        title.trim(),
+        Number(maxPoints) || 100,
+        cleanPolicy,
+        dueAt && String(dueAt).trim() ? new Date(dueAt) : null,
+      ]
+    );
+    res.status(201).json(rows[0]);
+  } catch (err) {
+    next(err);
+  }
+};
+
+exports.deleteQuiz = async (req, res, next) => {
+  try {
+    const quizId = Number(req.params.quizId);
+    await pool.query('DELETE FROM quizzes WHERE quiz_id = $1', [quizId]);
+    res.json({ deleted: true });
+  } catch (err) {
+    next(err);
+  }
+};
+
+exports.createQuestion = async (req, res, next) => {
+  try {
+    const { quizId, questionText, correctAnswer, optionsText } = req.body;
+    if (!quizId || !questionText || !correctAnswer) {
+      return res.status(400).json({ error: 'Quiz, question text, and correct answer are required.' });
+    }
+    let optionsJson = null;
+    if (optionsText && optionsText.trim()) {
+      const parsed = optionsText.split(',').map((s) => s.trim()).filter(Boolean);
+      if (parsed.length >= 2) optionsJson = JSON.stringify(parsed);
+    }
+
+    const { rows } = await pool.query(
+      'INSERT INTO questions (quiz_id, question_text, options_json, correct_answer) VALUES ($1, $2, $3, $4) RETURNING *',
+      [Number(quizId), questionText.trim(), optionsJson, correctAnswer.trim()]
+    );
+    res.status(201).json(rows[0]);
+  } catch (err) {
+    next(err);
+  }
+};
+
+// Submission review, overrides, and reports
+exports.reviewGameSubmission = async (req, res, next) => {
+  try {
+    const submissionId = Number(req.params.submissionId);
+    const { overrideScore, instructorNote } = req.body;
+    const cleanScore =
+      overrideScore === '' || overrideScore === null || overrideScore === undefined
+        ? null
+        : Number(overrideScore);
+
+    const { rows } = await pool.query(
+      `UPDATE game_submissions
+       SET instructor_override_score = $1,
+           instructor_note = $2
+       WHERE submission_id = $3
+       RETURNING *`,
+      [cleanScore, instructorNote ?? null, submissionId]
+    );
+    if (rows.length === 0) return res.status(404).json({ error: 'Game submission not found.' });
+    res.json(rows[0]);
+  } catch (err) {
+    next(err);
+  }
+};
+
+exports.reviewQuizAttempt = async (req, res, next) => {
+  try {
+    const attemptId = Number(req.params.attemptId);
+    const { overrideScore, instructorNote } = req.body;
+    const cleanScore =
+      overrideScore === '' || overrideScore === null || overrideScore === undefined
+        ? null
+        : Number(overrideScore);
+
+    const { rows } = await pool.query(
+      `UPDATE quiz_attempts
+       SET instructor_override_score = $1,
+           instructor_note = $2
+       WHERE attempt_id = $3
+       RETURNING *`,
+      [cleanScore, instructorNote ?? null, attemptId]
+    );
+    if (rows.length === 0) return res.status(404).json({ error: 'Quiz attempt not found.' });
+    res.json(rows[0]);
+  } catch (err) {
+    next(err);
+  }
+};
+
+exports.getOverviewReports = async (req, res, next) => {
+  try {
+    const [attemptsRes, gameSubsRes, progressRes, feedbackRes] = await Promise.all([
+      pool.query(
+        `SELECT qa.attempt_id, u.name AS student_name, u.username, q.title AS quiz_title, q.mode,
+                c.title AS classroom_title, qa.score, qa.instructor_override_score, qa.instructor_note, qa.date_taken
+         FROM quiz_attempts qa
+         JOIN users u ON u.user_id = qa.user_id
+         JOIN quizzes q ON q.quiz_id = qa.quiz_id
+         LEFT JOIN classrooms c ON c.classroom_id = qa.classroom_id
+         ORDER BY qa.date_taken DESC LIMIT 25`
+      ),
+      pool.query(
+        `SELECT gs.submission_id, u.name AS student_name, g.title AS game_title, g.mode, g.max_points,
+                c.title AS classroom_title, gs.student_answer, gs.is_correct, gs.score,
+                gs.instructor_override_score, gs.instructor_note, gs.points_awarded, gs.submitted_at
+         FROM game_submissions gs
+         JOIN users u ON u.user_id = gs.user_id
+         JOIN games g ON g.game_id = gs.game_id
+         LEFT JOIN classrooms c ON c.classroom_id = gs.classroom_id
+         ORDER BY gs.submitted_at DESC LIMIT 25`
+      ),
+      pool.query(
+        `SELECT u.user_id, u.name, u.username, u.adventure_points, u.classroom_points,
+                COUNT(CASE WHEN p.status = 'COMPLETED' THEN 1 END)::int AS completed_topics
+         FROM users u
+         LEFT JOIN progress p ON p.user_id = u.user_id
+         WHERE u.role = 'STUDENT'
+         GROUP BY u.user_id, u.name, u.username, u.adventure_points, u.classroom_points
+         ORDER BY u.classroom_points DESC, u.adventure_points DESC`
+      ),
+      pool.query(
+        `SELECT f.feedback_id, u.name, u.username, f.rating, f.comment
+         FROM feedback f
+         JOIN users u ON u.user_id = f.user_id
+         ORDER BY f.feedback_id DESC`
+      ),
+    ]);
+
+    const studentProgress = progressRes.rows.map((s) => ({
+      ...s,
+      adventureRank: ProgressService.deriveAdventureLevel(s.adventure_points),
+      classroomRank: ProgressService.deriveClassroomLevel(s.classroom_points),
+    }));
+
+    res.json({
+      attempts: attemptsRes.rows,
+      gameSubmissions: gameSubsRes.rows,
+      studentProgress,
+      feedback: feedbackRes.rows,
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
+exports.deleteFeedback = async (req, res, next) => {
+  try {
+    const feedbackId = Number(req.params.feedbackId);
+    await pool.query('DELETE FROM feedback WHERE feedback_id = $1', [feedbackId]);
+    res.json({ deleted: true });
+  } catch (err) {
+    next(err);
+  }
+};
+
+// Maintenance and cleanup
+exports.resetStudentActivity = async (req, res, next) => {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query('DELETE FROM game_submissions');
+    await client.query('DELETE FROM quiz_attempts');
+    await client.query('DELETE FROM adventure_badges');
+    await client.query('DELETE FROM progress');
+    await client.query('DELETE FROM feedback');
+    await client.query('UPDATE class_enrollments SET classroom_points = 0');
+    await client.query('UPDATE users SET adventure_points = 0, classroom_points = 0');
+    await client.query('COMMIT');
+    res.json({
+      message: 'All student progress, submissions, attempts, badges, and XP have been reset to zero.',
+    });
+  } catch (err) {
+    await client.query('ROLLBACK');
+    next(err);
+  } finally {
+    client.release();
+  }
+};
+
+exports.cleanAppSlate = async (req, res, next) => {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query('DELETE FROM game_submissions');
+    await client.query('DELETE FROM quiz_attempts');
+    await client.query('DELETE FROM adventure_badges');
+    await client.query('DELETE FROM progress');
+    await client.query('DELETE FROM feedback');
+    await client.query('DELETE FROM class_enrollments');
+    await client.query("DELETE FROM games WHERE mode = 'classroom'");
+    await client.query("DELETE FROM quizzes WHERE mode = 'classroom'");
+    await client.query('DELETE FROM classrooms');
+    await client.query("DELETE FROM users WHERE role = 'STUDENT'");
+    await client.query('UPDATE users SET adventure_points = 0, classroom_points = 0');
+    await client.query('COMMIT');
+    res.json({
+      message: 'Demo students, classrooms, and coursework removed; curriculum and admin accounts kept.',
+    });
+  } catch (err) {
+    await client.query('ROLLBACK');
+    next(err);
+  } finally {
+    client.release();
+  }
+};

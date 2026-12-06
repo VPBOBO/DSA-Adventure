@@ -1,0 +1,1777 @@
+const state = {
+  token: localStorage.getItem('dsa_token') || null,
+  user: null,
+  topics: [],
+  selectedTopicId: null,
+  dataset: [],
+  vizSteps: [],
+  vizIndex: 0,
+  vizTimer: null,
+  activeQuiz: null,
+  activeClassQuiz: null,
+  activeGame: null,
+  activeArenaContext: 'classroom',
+  swapArray: [],
+  swapSelectedIdx: null,
+  swapCount: 0,
+  sandboxArray: [10, 20, 30, 40],
+  sandboxStack: [5, 15, 25],
+};
+
+function showToast(msg) {
+  const el = document.getElementById('global-toast');
+  el.textContent = msg;
+  el.classList.remove('hidden');
+  clearTimeout(el._timer);
+  el._timer = setTimeout(() => el.classList.add('hidden'), 3400);
+}
+
+async function api(path, options = {}) {
+  const headers = { 'Content-Type': 'application/json', ...(options.headers || {}) };
+  if (state.token) headers.Authorization = `Bearer ${state.token}`;
+
+  const res = await fetch(`/api${path}`, { ...options, headers });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.error || `Request failed (${res.status})`);
+  }
+  return data;
+}
+
+// Auth and registration
+document.getElementById('show-login-tab').addEventListener('click', () => {
+  document.getElementById('show-login-tab').classList.add('active');
+  document.getElementById('show-register-tab').classList.remove('active');
+  document.getElementById('login-form').classList.remove('hidden');
+  document.getElementById('register-form').classList.add('hidden');
+  document.getElementById('login-error').classList.add('hidden');
+});
+
+document.getElementById('show-register-tab').addEventListener('click', () => {
+  document.getElementById('show-register-tab').classList.add('active');
+  document.getElementById('show-login-tab').classList.remove('active');
+  document.getElementById('register-form').classList.remove('hidden');
+  document.getElementById('login-form').classList.add('hidden');
+  document.getElementById('login-error').classList.add('hidden');
+});
+
+document.getElementById('login-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const errBox = document.getElementById('login-error');
+  errBox.classList.add('hidden');
+  try {
+    const username = document.getElementById('login-username').value;
+    const password = document.getElementById('login-password').value;
+    const res = await api('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ username, password }),
+    });
+    state.token = res.token;
+    state.user = res.user;
+    localStorage.setItem('dsa_token', res.token);
+    enterApp();
+  } catch (err) {
+    errBox.textContent = err.message;
+    errBox.classList.remove('hidden');
+  }
+});
+
+document.getElementById('reg-role').addEventListener('change', (e) => {
+  const isAdmin = e.target.value === 'ADMIN';
+  document.getElementById('reg-joincode-wrap').classList.toggle('hidden', isAdmin);
+  document.getElementById('reg-submit-btn').textContent = isAdmin
+    ? 'Create Instructor Account'
+    : 'Create Student Account';
+});
+
+document.getElementById('register-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const errBox = document.getElementById('login-error');
+  errBox.classList.add('hidden');
+  try {
+    const role = document.getElementById('reg-role').value;
+    const name = document.getElementById('reg-name').value;
+    const username = document.getElementById('reg-username').value;
+    const password = document.getElementById('reg-password').value;
+    const joinCode = role === 'STUDENT' ? document.getElementById('reg-joincode').value : '';
+
+    const res = await api('/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({ role, name, username, password, joinCode }),
+    });
+    state.token = res.token;
+    state.user = res.user;
+    localStorage.setItem('dsa_token', res.token);
+    enterApp();
+    if (res.joinedClass) {
+      showToast(`Welcome! Enrolled in ${res.joinedClass.title}.`);
+    } else if (res.user.role === 'ADMIN') {
+      showToast('Instructor account created!');
+    }
+  } catch (err) {
+    errBox.textContent = err.message;
+    errBox.classList.remove('hidden');
+  }
+});
+
+document.getElementById('logout-btn').addEventListener('click', () => {
+  state.token = null;
+  state.user = null;
+  localStorage.removeItem('dsa_token');
+  document.getElementById('app-shell').classList.add('hidden');
+  document.getElementById('login-view').classList.remove('hidden');
+});
+
+async function initSession() {
+  if (!state.token) return;
+  try {
+    const res = await api('/auth/me');
+    state.user = res.user;
+    enterApp();
+  } catch {
+    localStorage.removeItem('dsa_token');
+    state.token = null;
+  }
+}
+
+function enterApp() {
+  document.getElementById('login-view').classList.add('hidden');
+  document.getElementById('app-shell').classList.remove('hidden');
+  document.getElementById('role-pill').textContent =
+    state.user.role === 'ADMIN' ? 'INSTRUCTOR / ADMIN' : 'STUDENT';
+  document.getElementById('user-display').textContent = state.user.name;
+
+  buildNavTabs();
+  renderSandbox();
+  loadTopics();
+
+  if (state.user.role === 'STUDENT') {
+    document.getElementById('gamification-hud').classList.remove('hidden');
+    loadAdventureHub();
+    loadStudentClassroomAndGames();
+    loadStudentProgress();
+    loadAdventureQuizzes();
+    switchTab('adventure');
+  } else {
+    document.getElementById('gamification-hud').classList.add('hidden');
+    loadAdminConsole();
+    switchTab('admin-classes');
+  }
+}
+
+function buildNavTabs() {
+  const nav = document.getElementById('nav-tabs');
+  const tabs =
+    state.user.role === 'ADMIN'
+      ? [
+          { id: 'admin-classes', label: 'Classrooms & Gradebook' },
+          { id: 'admin', label: 'Submissions & Users' },
+          { id: 'lab', label: 'Algorithm Lab' },
+        ]
+      : [
+          { id: 'adventure', label: 'Practice Mode' },
+          { id: 'lab', label: 'Algorithm Lab' },
+          { id: 'quizzes', label: 'Quizzes' },
+          { id: 'classroom', label: 'Classrooms' },
+        ];
+
+  nav.innerHTML = tabs
+    .map((t) => `<button class="nav-btn" data-tab="${t.id}">${t.label}</button>`)
+    .join('');
+
+  nav.querySelectorAll('.nav-btn').forEach((btn) => {
+    btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+  });
+}
+
+function switchTab(tabId) {
+  document.querySelectorAll('.tab-panel').forEach((p) => p.classList.add('hidden'));
+  document.getElementById(`tab-${tabId}`).classList.remove('hidden');
+  document.querySelectorAll('.nav-btn').forEach((b) => {
+    b.classList.toggle('active', b.dataset.tab === tabId);
+  });
+}
+
+function updateHud(summary) {
+  if (!summary) return;
+  if (summary.adventure) {
+    document.getElementById('hud-adv-level').textContent = summary.adventure.level;
+    document.getElementById('hud-adv-rank').textContent = summary.adventure.rankTitle;
+    document.getElementById('hud-adv-points').textContent = summary.adventure.points;
+
+    const advHead = document.getElementById('adv-rank-heading');
+    const advSub = document.getElementById('adv-rank-sub');
+    if (advHead) {
+      advHead.textContent = `Level ${summary.adventure.level} (${summary.adventure.rankTitle})`;
+      advSub.textContent = `${summary.adventure.points} / ${summary.adventure.nextLevelPoints} XP to next level`;
+    }
+  }
+  if (summary.classroom) {
+    document.getElementById('hud-cls-level').textContent = summary.classroom.level;
+    document.getElementById('hud-cls-rank').textContent = summary.classroom.rankTitle;
+    document.getElementById('hud-cls-points').textContent = summary.classroom.points;
+  }
+  if (Array.isArray(summary.badges)) {
+    const badgesEl = document.getElementById('adv-badges-list');
+    if (badgesEl) {
+      badgesEl.innerHTML =
+        summary.badges.length === 0
+          ? '<span class="muted">Complete topics or challenges to earn badges.</span>'
+          : summary.badges
+              .map(
+                (b) => `
+              <div class="badge-chip" title="${b.badge_desc}">
+                <strong>${b.badge_title}</strong>
+                <span class="muted">${b.badge_desc}</span>
+              </div>`
+              )
+              .join('');
+    }
+  }
+}
+
+// Practice challenges and leaderboard
+async function loadAdventureHub() {
+  try {
+    const [advGames, leaderboard] = await Promise.all([
+      api('/games/adventure'),
+      api('/adventure/leaderboard'),
+    ]);
+
+    const gamesEl = document.getElementById('adventure-games-list');
+    gamesEl.innerHTML =
+      advGames.length === 0
+        ? '<p class="muted">No practice challenges available yet.</p>'
+        : advGames
+            .map(
+              (g) => `
+            <div class="game-card">
+              <div>
+                <span class="pill ${g.completed ? '' : 'pill-purple'}">${
+                g.completed ? 'COMPLETED' : `+${g.pointsReward} XP`
+              }</span>
+                <span class="muted" style="margin-left:0.4rem;">${g.topicTitle}</span>
+                <h4 style="margin-top:0.45rem;">${g.title}</h4>
+                <p class="muted">${g.promptText}</p>
+              </div>
+              <button class="btn btn-primary btn-sm play-adv-game-btn" data-id="${g.gameId}">
+                ${g.completed ? 'Play Again' : 'Start'}
+              </button>
+            </div>`
+            )
+            .join('');
+
+    gamesEl.querySelectorAll('.play-adv-game-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const gameObj = advGames.find((item) => item.gameId === Number(btn.dataset.id));
+        if (gameObj) openGameArena(gameObj, 'adventure');
+      });
+    });
+
+    const lbEl = document.getElementById('adventure-leaderboard-list');
+    lbEl.innerHTML =
+      leaderboard.length === 0
+        ? '<p class="muted">No scores recorded yet.</p>'
+        : leaderboard
+            .map(
+              (entry) => `
+            <div class="list-item">
+              <div>
+                <strong>#${entry.rank} ${entry.name}</strong> (<code>${entry.username}</code>)
+                <div class="muted">Lv.${entry.level} ${entry.rankTitle} • ${entry.badgeCount} badge(s) • ${entry.questsCompleted} topic(s) completed</div>
+              </div>
+              <span class="pill pill-purple">${entry.adventurePoints} XP</span>
+            </div>`
+            )
+            .join('');
+  } catch (err) {
+    showToast(err.message);
+  }
+}
+
+document.getElementById('close-adv-arena-btn').addEventListener('click', () => {
+  document.getElementById('adv-arena-card').classList.add('hidden');
+  state.activeGame = null;
+});
+
+// Student classrooms and coursework
+document.getElementById('join-class-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  try {
+    const joinCode = document.getElementById('join-code-input').value;
+    const res = await api('/classes/join', {
+      method: 'POST',
+      body: JSON.stringify({ joinCode }),
+    });
+    document.getElementById('join-code-input').value = '';
+    showToast(res.message);
+    loadStudentClassroomAndGames();
+  } catch (err) {
+    showToast(err.message);
+  }
+});
+
+document.getElementById('close-class-lb-btn').addEventListener('click', () => {
+  document.getElementById('class-leaderboard-card').classList.add('hidden');
+});
+
+async function openClassLeaderboard(classroomId) {
+  try {
+    const data = await api(`/classes/${classroomId}/leaderboard`);
+    const card = document.getElementById('class-leaderboard-card');
+    card.classList.remove('hidden');
+    document.getElementById('class-lb-title').textContent = `${data.classroom.title} (${data.classroom.section})`;
+
+    document.getElementById('class-leaderboard-list').innerHTML =
+      data.leaderboard.length === 0
+        ? '<p class="muted">No students enrolled yet.</p>'
+        : data.leaderboard
+            .map(
+              (s) => `
+            <div class="list-item">
+              <div>
+                <strong>#${s.rank} ${s.name}</strong> (<code>${s.username}</code>)
+                <div class="muted">Course Rank: Lv.${s.courseLevel} ${s.courseRankTitle} • Missions: ${s.missionGradePct}% • Quizzes: ${s.quizGradePct}%</div>
+              </div>
+              <div class="inline-controls">
+                <span class="pill">${s.overallGradePct}% Course Grade</span>
+                <span class="pill pill-warn">${s.classroomPoints} Class XP</span>
+              </div>
+            </div>`
+            )
+            .join('');
+
+    card.scrollIntoView({ behavior: 'smooth' });
+  } catch (err) {
+    showToast(err.message);
+  }
+}
+
+async function loadStudentClassroomAndGames() {
+  try {
+    const [classes, games, classQuizzes] = await Promise.all([
+      api('/classes/me'),
+      api('/games/classroom'),
+      api('/quizzes?mode=classroom'),
+    ]);
+
+    const classGrid = document.getElementById('student-classes-grid');
+    classGrid.innerHTML =
+      classes.length === 0
+        ? '<p class="muted">You have not joined any classrooms yet. Enter a class code above.</p>'
+        : classes
+            .map((c) => {
+              const gs = c.gradeSummary || { missionGradePct: 0, quizGradePct: 0, overallGradePct: 0 };
+              return `
+            <div class="class-card">
+              <div>
+                <div class="inline-controls" style="justify-content:space-between;">
+                  <div><span class="pill">${c.section}</span> <code>${c.join_code}</code></div>
+                  <span class="pill pill-warn">${c.classroom_points} Class XP</span>
+                </div>
+                <h3 style="margin-top:0.45rem;">${c.title}</h3>
+                <p class="muted">${c.description || ''}</p>
+              </div>
+              <div class="grade-box">
+                <div>
+                  <div class="muted" style="font-size:0.78rem;">Current Course Grade (${c.mission_weight}% Missions / ${c.quiz_weight}% Quizzes)</div>
+                  <strong style="font-size:1.1rem;color:var(--secondary);">${gs.overallGradePct}%</strong>
+                  <span class="muted" style="font-size:0.8rem;"> (Missions: ${gs.missionGradePct}% • Quizzes: ${gs.quizGradePct}%)</span>
+                </div>
+                <button type="button" class="btn btn-ghost btn-sm view-class-lb-btn" data-id="${c.classroom_id}">Class Standings</button>
+              </div>
+              <div class="muted">Instructor: <strong>${c.instructor_name}</strong> • ${c.game_count} mission(s) • ${c.quiz_count} quiz(zes)</div>
+            </div>`;
+            })
+            .join('');
+
+    classGrid.querySelectorAll('.view-class-lb-btn').forEach((btn) => {
+      btn.addEventListener('click', () => openClassLeaderboard(Number(btn.dataset.id)));
+    });
+
+    const gamesList = document.getElementById('student-games-list');
+    gamesList.innerHTML =
+      games.length === 0
+        ? '<p class="muted">No missions assigned yet.</p>'
+        : games
+            .map(
+              (g) => `
+            <div class="list-item">
+              <div style="flex:1;">
+                <div>
+                  <span class="pill ${g.completed ? '' : 'pill-warn'}">${
+                g.completed ? `SCORE: ${g.bestScore}/${g.maxPoints}` : `UNSUBMITTED (${g.maxPoints} pts)`
+              }</span>
+                  <span class="muted" style="margin-left:0.4rem;">${g.classroomTitle} • Policy: <code>${g.gradingPolicy}</code> • +${g.pointsReward} Class XP</span>
+                </div>
+                <h4 style="margin-top:0.4rem;">${g.title}</h4>
+                <p class="muted">${g.promptText}</p>
+                ${
+                  g.instructorNote
+                    ? `<div class="instructor-note"><strong>Instructor Note:</strong> ${g.instructorNote}</div>`
+                    : ''
+                }
+              </div>
+              <button class="btn btn-primary btn-sm play-game-btn" data-id="${g.gameId}">
+                ${g.completed ? 'Retry Mission' : 'Start Mission'}
+              </button>
+            </div>`
+            )
+            .join('');
+
+    gamesList.querySelectorAll('.play-game-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const gameObj = games.find((item) => item.gameId === Number(btn.dataset.id));
+        if (gameObj) openGameArena(gameObj, 'classroom');
+      });
+    });
+
+    const cQuizzesEl = document.getElementById('student-class-quizzes-list');
+    cQuizzesEl.innerHTML =
+      classQuizzes.length === 0
+        ? '<p class="muted">No quizzes assigned yet.</p>'
+        : classQuizzes
+            .map(
+              (q) => `
+            <div class="list-item">
+              <div style="flex:1;">
+                <div>
+                  <span class="pill ${q.best_score !== null ? '' : 'pill-warn'}">${
+                q.best_score !== null ? `SCORE: ${q.best_score}%` : `UNATTEMPTED (${q.max_points} pts)`
+              }</span>
+                  <span class="muted" style="margin-left:0.4rem;">${q.classroom_title} • Policy: <code>${q.grading_policy}</code> • ${q.question_count} Qs</span>
+                </div>
+                <h4 style="margin-top:0.4rem;">${q.title}</h4>
+                <div class="muted">Topic: ${q.topic_title}</div>
+                ${
+                  q.latest_instructor_note
+                    ? `<div class="instructor-note"><strong>Instructor Note:</strong> ${q.latest_instructor_note}</div>`
+                    : ''
+                }
+              </div>
+              <button class="btn btn-secondary btn-sm start-class-quiz-btn" data-id="${q.quiz_id}">
+                ${q.best_score !== null ? 'Retake Quiz' : 'Start Quiz'}
+              </button>
+            </div>`
+            )
+            .join('');
+
+    cQuizzesEl.querySelectorAll('.start-class-quiz-btn').forEach((btn) => {
+      btn.addEventListener('click', () => startClassQuiz(Number(btn.dataset.id)));
+    });
+  } catch (err) {
+    showToast(err.message);
+  }
+}
+
+// Shared interactive challenge runner
+document.getElementById('close-arena-btn').addEventListener('click', () => {
+  document.getElementById('game-arena-card').classList.add('hidden');
+  state.activeGame = null;
+});
+
+function openGameArena(game, context = 'classroom') {
+  state.activeGame = game;
+  state.activeArenaContext = context;
+
+  const isAdv = context === 'adventure';
+  const arena = document.getElementById(isAdv ? 'adv-arena-card' : 'game-arena-card');
+  const fb = document.getElementById(isAdv ? 'adv-arena-feedback' : 'arena-feedback');
+  fb.classList.add('hidden');
+  arena.classList.remove('hidden');
+
+  document.getElementById(isAdv ? 'adv-arena-badge' : 'arena-badge').textContent = isAdv
+    ? `${game.algorithmName} • +${game.pointsReward} XP`
+    : `${game.algorithmName} • ${game.maxPoints} pts • +${game.pointsReward} Class XP`;
+  document.getElementById(isAdv ? 'adv-arena-title' : 'arena-title').textContent = game.title;
+  document.getElementById(isAdv ? 'adv-arena-prompt' : 'arena-prompt').textContent = game.promptText;
+
+  const body = document.getElementById(isAdv ? 'adv-arena-body' : 'arena-body');
+
+  if (game.gameType === 'PREDICT_NEXT_STEP') {
+    const cellsHtml = game.dataset
+      .map((val, idx) => `<div class="ds-cell"><strong>${val}</strong><small>[${idx}]</small></div>`)
+      .join('');
+
+    const choicesHtml = game.choices
+      .map(
+        (c) => `<button type="button" class="btn btn-ghost arena-choice-btn" data-val="${c}">Inspect: ${c}</button>`
+      )
+      .join('');
+
+    body.innerHTML = `
+      <div class="sub-box">
+        <div class="muted">Dataset ${game.targetValue !== null ? `(Target: ${game.targetValue})` : ''}:</div>
+        <div class="ds-cells">${cellsHtml}</div>
+        <div class="choice-grid">${choicesHtml}</div>
+      </div>`;
+
+    body.querySelectorAll('.arena-choice-btn').forEach((btn) => {
+      btn.addEventListener('click', () => submitGameAnswer(btn.dataset.val));
+    });
+  } else if (game.gameType === 'SORT_BUILDER') {
+    state.swapArray = [...game.dataset];
+    state.swapSelectedIdx = null;
+    state.swapCount = 0;
+    renderSwapPuzzle();
+  } else if (game.gameType === 'COMPLEXITY_ARENA') {
+    const choicesHtml = game.choices
+      .map(
+        (algo) =>
+          `<button type="button" class="btn btn-ghost arena-choice-btn" data-val="${algo}">Run ${algo}</button>`
+      )
+      .join('');
+
+    body.innerHTML = `
+      <div class="sub-box">
+        <div class="muted">Input Size: <strong>${game.datasetSize.toLocaleString()} random integers</strong> • Time Budget: <strong>${game.timeLimitMs} ms</strong></div>
+        <div class="choice-grid">${choicesHtml}</div>
+      </div>`;
+
+    body.querySelectorAll('.arena-choice-btn').forEach((btn) => {
+      btn.addEventListener('click', () => submitGameAnswer(btn.dataset.val));
+    });
+  }
+
+  arena.scrollIntoView({ behavior: 'smooth' });
+}
+
+function renderSwapPuzzle() {
+  const isAdv = state.activeArenaContext === 'adventure';
+  const body = document.getElementById(isAdv ? 'adv-arena-body' : 'arena-body');
+  const tilesHtml = state.swapArray
+    .map(
+      (val, idx) => `
+      <div class="ds-cell swap-tile ${state.swapSelectedIdx === idx ? 'selected' : ''}" data-idx="${idx}">
+        <strong>${val}</strong>
+        <small>[${idx}]</small>
+      </div>`
+    )
+    .join('');
+
+  body.innerHTML = `
+    <div class="sub-box">
+      <div class="muted">Click one tile, then click another tile to swap them. Swaps made: <strong>${state.swapCount}</strong></div>
+      <div class="ds-cells">${tilesHtml}</div>
+      <div class="inline-controls" style="margin-top:0.85rem;">
+        <button type="button" id="submit-swap-btn" class="btn btn-secondary btn-sm">Check Sorted Order</button>
+        <button type="button" id="reset-swap-btn" class="btn btn-ghost btn-sm">Reset Tiles</button>
+      </div>
+    </div>`;
+
+  body.querySelectorAll('.swap-tile').forEach((tile) => {
+    tile.addEventListener('click', () => {
+      const idx = Number(tile.dataset.idx);
+      if (state.swapSelectedIdx === null) {
+        state.swapSelectedIdx = idx;
+      } else if (state.swapSelectedIdx === idx) {
+        state.swapSelectedIdx = null;
+      } else {
+        const tmp = state.swapArray[state.swapSelectedIdx];
+        state.swapArray[state.swapSelectedIdx] = state.swapArray[idx];
+        state.swapArray[idx] = tmp;
+        state.swapSelectedIdx = null;
+        state.swapCount++;
+      }
+      renderSwapPuzzle();
+    });
+  });
+
+  document.getElementById('reset-swap-btn').addEventListener('click', () => {
+    state.swapArray = [...state.activeGame.dataset];
+    state.swapSelectedIdx = null;
+    state.swapCount = 0;
+    renderSwapPuzzle();
+  });
+
+  document.getElementById('submit-swap-btn').addEventListener('click', () => {
+    submitGameAnswer(state.swapArray);
+  });
+}
+
+async function submitGameAnswer(answer) {
+  if (!state.activeGame) return;
+  try {
+    const res = await api(`/games/${state.activeGame.gameId}/submit`, {
+      method: 'POST',
+      body: JSON.stringify({ answer }),
+    });
+
+    const isAdv = state.activeArenaContext === 'adventure';
+    const fb = document.getElementById(isAdv ? 'adv-arena-feedback' : 'arena-feedback');
+    fb.className = `alert ${res.isCorrect ? 'alert-success' : 'alert-error'}`;
+    const xpLabel = isAdv ? 'XP' : 'Class XP';
+    const gradeNote = !isAdv && res.isCorrect ? ` • Score: ${res.score}/${res.maxPoints}` : '';
+    fb.textContent =
+      res.feedbackMessage +
+      (res.pointsAwarded > 0 ? ` (+${res.pointsAwarded} ${xpLabel}!)` : '') +
+      gradeNote;
+    fb.classList.remove('hidden');
+
+    if (res.progressSummary) updateHud(res.progressSummary);
+    loadAdventureHub();
+    loadStudentClassroomAndGames();
+    loadStudentProgress();
+  } catch (err) {
+    showToast(err.message);
+  }
+}
+
+// Course quiz runner
+document.getElementById('close-class-quiz-btn').addEventListener('click', () => {
+  document.getElementById('class-quiz-runner').classList.add('hidden');
+  state.activeClassQuiz = null;
+});
+
+async function startClassQuiz(quizId) {
+  try {
+    const data = await api(`/quizzes/${quizId}`);
+    state.activeClassQuiz = data;
+    const runner = document.getElementById('class-quiz-runner');
+    document.getElementById('class-quiz-result').classList.add('hidden');
+    runner.classList.remove('hidden');
+    document.getElementById('class-quiz-title').textContent = data.quiz.title;
+
+    const form = document.getElementById('class-quiz-form');
+    form.classList.remove('hidden');
+    form.innerHTML =
+      data.questions
+        .map((q, idx) => {
+          if (Array.isArray(q.options) && q.options.length > 0) {
+            const radios = q.options
+              .map(
+                (opt) => `
+                <label class="radio-option">
+                  <input type="radio" name="cq_${q.questionId}" value="${opt}" required />
+                  <span>${opt}</span>
+                </label>`
+              )
+              .join('');
+            return `<div><div class="muted" style="margin-bottom:0.35rem;">${idx + 1}. ${q.questionText}</div>${radios}</div>`;
+          }
+          return `
+            <label>
+              <span>${idx + 1}. ${q.questionText}</span>
+              <input type="text" name="cq_${q.questionId}" placeholder="Type your answer" required />
+            </label>`;
+        })
+        .join('') + `<button type="submit" class="btn btn-secondary">Submit Course Quiz</button>`;
+
+    runner.scrollIntoView({ behavior: 'smooth' });
+  } catch (err) {
+    showToast(err.message);
+  }
+}
+
+document.getElementById('class-quiz-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (!state.activeClassQuiz) return;
+
+  const answers = {};
+  state.activeClassQuiz.questions.forEach((q) => {
+    const checkedRadio = e.target.querySelector(`input[name="cq_${q.questionId}"]:checked`);
+    const textInput = e.target.querySelector(`input[type="text"][name="cq_${q.questionId}"]`);
+    answers[q.questionId] = checkedRadio ? checkedRadio.value : textInput ? textInput.value : '';
+  });
+
+  try {
+    const res = await api(`/quizzes/${state.activeClassQuiz.quiz.quizId}/submit`, {
+      method: 'POST',
+      body: JSON.stringify({ answers }),
+    });
+
+    e.target.classList.add('hidden');
+    const resBox = document.getElementById('class-quiz-result');
+    resBox.classList.remove('hidden');
+    resBox.innerHTML = `
+      <h4>Course Quiz Score: ${res.score}% (${res.correctCount}/${res.totalQuestions}) ${
+      res.pointsEarned > 0 ? `• +${res.pointsEarned} Classroom XP` : ''
+    }</h4>
+      <div class="item-list" style="margin-top:0.6rem;">
+        ${res.breakdown
+          .map(
+            (b) => `
+          <div class="list-item">
+            <div>
+              <strong>${b.questionText}</strong>
+              <div class="muted">Your answer: ${b.userAnswer} | Expected: ${b.correctAnswer}</div>
+            </div>
+            <span class="pill">${b.isCorrect ? 'CORRECT' : 'INCORRECT'}</span>
+          </div>`
+          )
+          .join('')}
+      </div>`;
+
+    if (res.progressSummary) updateHud(res.progressSummary);
+    loadStudentClassroomAndGames();
+    loadStudentProgress();
+    showToast(`Course Quiz submitted! Recorded ${res.score}%.`);
+  } catch (err) {
+    showToast(err.message);
+  }
+});
+
+// Topics and data structures
+async function loadTopics() {
+  try {
+    state.topics = await api('/topics');
+    const grid = document.getElementById('topics-grid');
+    grid.innerHTML = state.topics
+      .map(
+        (t) => `
+        <div class="topic-card" data-id="${t.topicId}">
+          <h3>${t.title}</h3>
+          <p class="muted" style="margin-top:0.4rem;">${t.description}</p>
+        </div>`
+      )
+      .join('');
+
+    grid.querySelectorAll('.topic-card').forEach((card) => {
+      card.addEventListener('click', () => openTopicDetails(Number(card.dataset.id)));
+    });
+  } catch (err) {
+    showToast(err.message);
+  }
+}
+
+async function openTopicDetails(topicId) {
+  try {
+    state.selectedTopicId = topicId;
+    const data = await api(`/topics/${topicId}`);
+    document.getElementById('topic-detail-card').classList.remove('hidden');
+    document.getElementById('detail-topic-title').textContent = data.topic.title;
+    document.getElementById('detail-topic-desc').textContent = data.topic.description;
+
+    document.getElementById('detail-ds-list').innerHTML =
+      data.dataStructures.length === 0
+        ? '<p class="muted">No data structures listed under this topic.</p>'
+        : data.dataStructures
+            .map(
+              (ds) => `
+            <div class="list-item">
+              <div>
+                <strong>${ds.name}</strong>
+                <div class="muted">${ds.description}</div>
+                <code>${ds.complexity}</code>
+              </div>
+            </div>`
+            )
+            .join('');
+
+    document.getElementById('detail-algo-list').innerHTML =
+      data.algorithms.length === 0
+        ? '<p class="muted">No algorithms listed under this topic.</p>'
+        : data.algorithms
+            .map(
+              (al) => `
+            <div class="list-item">
+              <div>
+                <strong>${al.name}</strong> <span class="pill">${al.category}</span>
+                <div class="muted">${al.description}</div>
+                <div><code>${al.complexity}</code></div>
+                <small class="muted">Requirement: ${al.requirements}</small>
+              </div>
+            </div>`
+            )
+            .join('');
+  } catch (err) {
+    showToast(err.message);
+  }
+}
+
+document.getElementById('mark-complete-btn').addEventListener('click', async () => {
+  if (!state.selectedTopicId || state.user.role !== 'STUDENT') return;
+  try {
+    const summary = await api('/progress', {
+      method: 'PATCH',
+      body: JSON.stringify({
+        topicId: state.selectedTopicId,
+        status: 'COMPLETED',
+        points: 20,
+      }),
+    });
+    updateHud(summary);
+    loadStudentProgress();
+    loadAdventureHub();
+    showToast('Topic marked complete (+20 XP).');
+  } catch (err) {
+    showToast(err.message);
+  }
+});
+
+// Interactive Array & Stack Sandbox
+function renderSandbox() {
+  document.getElementById('array-visual').innerHTML = state.sandboxArray
+    .map((v, i) => `<div class="ds-cell"><strong>${v}</strong><small>[${i}]</small></div>`)
+    .join('');
+
+  document.getElementById('stack-visual').innerHTML = state.sandboxStack
+    .map(
+      (v, i) =>
+        `<div class="ds-cell"><strong>${v}</strong><small>${
+          i === state.sandboxStack.length - 1 ? 'TOP' : i
+        }</small></div>`
+    )
+    .join('');
+}
+
+document.getElementById('array-insert-btn').addEventListener('click', () => {
+  const val = Number(document.getElementById('array-val-input').value);
+  const idxRaw = document.getElementById('array-idx-input').value;
+  if (Number.isNaN(val)) return showToast('Enter a number to insert.');
+  const idx = idxRaw === '' ? state.sandboxArray.length : Math.max(0, Math.min(state.sandboxArray.length, Number(idxRaw)));
+  state.sandboxArray.splice(idx, 0, val);
+  renderSandbox();
+  document.getElementById('array-log').textContent = `Inserted ${val} at index ${idx}. Length: ${state.sandboxArray.length}`;
+});
+
+document.getElementById('array-remove-btn').addEventListener('click', () => {
+  const idxRaw = document.getElementById('array-idx-input').value;
+  const idx = idxRaw === '' ? state.sandboxArray.length - 1 : Number(idxRaw);
+  if (idx < 0 || idx >= state.sandboxArray.length) return showToast('Invalid array index.');
+  const [removed] = state.sandboxArray.splice(idx, 1);
+  renderSandbox();
+  document.getElementById('array-log').textContent = `Removed ${removed} from index ${idx}.`;
+});
+
+document.getElementById('stack-push-btn').addEventListener('click', () => {
+  const val = Number(document.getElementById('stack-val-input').value);
+  if (Number.isNaN(val)) return showToast('Enter a number to push.');
+  state.sandboxStack.push(val);
+  renderSandbox();
+  document.getElementById('stack-log').textContent = `Pushed ${val} onto Stack (LIFO).`;
+});
+
+document.getElementById('stack-pop-btn').addEventListener('click', () => {
+  if (state.sandboxStack.length === 0) return showToast('Stack underflow: stack is empty.');
+  const popped = state.sandboxStack.pop();
+  renderSandbox();
+  document.getElementById('stack-log').textContent = `Popped ${popped} from top of Stack.`;
+});
+
+document.getElementById('stack-peek-btn').addEventListener('click', () => {
+  if (state.sandboxStack.length === 0) return showToast('Stack is empty.');
+  const top = state.sandboxStack[state.sandboxStack.length - 1];
+  document.getElementById('stack-log').textContent = `Peek top element: ${top}`;
+});
+
+// Algorithm lab
+document.getElementById('ds-type').addEventListener('change', (e) => {
+  const isManual = e.target.value === 'manual';
+  document.getElementById('ds-manual-wrap').classList.toggle('hidden', !isManual);
+  document.getElementById('ds-size-wrap').classList.toggle('hidden', isManual);
+});
+
+document.getElementById('generate-ds-btn').addEventListener('click', async () => {
+  try {
+    const type = document.getElementById('ds-type').value;
+    const size = Number(document.getElementById('ds-size').value);
+    const manualInput = document.getElementById('ds-manual-input').value;
+
+    const res = await api('/datasets/generate', {
+      method: 'POST',
+      body: JSON.stringify({ type, size, min: 5, max: 100, manualInput }),
+    });
+    state.dataset = res.dataset;
+    const preview =
+      res.dataset.length <= 40
+        ? `[${res.dataset.join(', ')}]`
+        : `[${res.dataset.slice(0, 25).join(', ')}, ... (${res.dataset.length.toLocaleString()} total elements)]`;
+    document.getElementById('dataset-preview').textContent = preview;
+    showToast(`Prepared ${res.dataset.length.toLocaleString()} elements (${type}).`);
+  } catch (err) {
+    showToast(err.message);
+  }
+});
+
+document.getElementById('run-viz-btn').addEventListener('click', async () => {
+  try {
+    if (state.dataset.length === 0) return showToast('Prepare a dataset first.');
+    const algorithmName = document.getElementById('viz-algo').value;
+    const target = Number(document.getElementById('viz-target').value);
+
+    const res = await api('/algorithms/visualize', {
+      method: 'POST',
+      body: JSON.stringify({
+        algorithmName,
+        dataset: state.dataset,
+        target,
+        topicId: state.selectedTopicId,
+      }),
+    });
+
+    state.vizSteps = res.steps;
+    state.vizIndex = 0;
+    renderVizStep();
+    if (state.user.role === 'STUDENT') {
+      loadStudentProgress();
+      loadAdventureHub();
+      showToast('Trace ready (+10 XP).');
+    }
+  } catch (err) {
+    showToast(err.message);
+  }
+});
+
+function renderVizStep() {
+  const step = state.vizSteps[state.vizIndex];
+  if (!step) return;
+
+  const maxVal = Math.max(...step.array, 1);
+  const barsEl = document.getElementById('viz-bars');
+  barsEl.innerHTML = step.array
+    .map((val, idx) => {
+      const pct = Math.max(8, Math.round((val / maxVal) * 100));
+      let cls = 'viz-bar';
+      if (step.foundIndex === idx) cls += ' found';
+      else if (step.activeIndices && step.activeIndices.includes(idx)) cls += ' active';
+      return `<div class="${cls}" style="height:${pct}%" title="[${idx}] = ${val}"></div>`;
+    })
+    .join('');
+
+  document.getElementById('viz-step-msg').textContent = step.message;
+  document.getElementById('viz-counter').textContent = `Step ${state.vizIndex + 1} / ${state.vizSteps.length}`;
+
+  document.getElementById('viz-prev-btn').disabled = state.vizIndex <= 0;
+  document.getElementById('viz-next-btn').disabled = state.vizIndex >= state.vizSteps.length - 1;
+  document.getElementById('viz-play-btn').disabled = state.vizSteps.length <= 1;
+}
+
+document.getElementById('viz-prev-btn').addEventListener('click', () => {
+  if (state.vizIndex > 0) {
+    state.vizIndex--;
+    renderVizStep();
+  }
+});
+
+document.getElementById('viz-next-btn').addEventListener('click', () => {
+  if (state.vizIndex < state.vizSteps.length - 1) {
+    state.vizIndex++;
+    renderVizStep();
+  }
+});
+
+document.getElementById('viz-play-btn').addEventListener('click', () => {
+  if (state.vizTimer) {
+    clearInterval(state.vizTimer);
+    state.vizTimer = null;
+    document.getElementById('viz-play-btn').textContent = '▶ Play';
+    return;
+  }
+  document.getElementById('viz-play-btn').textContent = '⏸ Pause';
+  state.vizTimer = setInterval(() => {
+    if (state.vizIndex < state.vizSteps.length - 1) {
+      state.vizIndex++;
+      renderVizStep();
+    } else {
+      clearInterval(state.vizTimer);
+      state.vizTimer = null;
+      document.getElementById('viz-play-btn').textContent = '▶ Play';
+    }
+  }, 300);
+});
+
+document.getElementById('run-perf-btn').addEventListener('click', async () => {
+  try {
+    if (state.dataset.length === 0) return showToast('Prepare a dataset first.');
+    const selected = Array.from(document.querySelectorAll('.perf-algo-cb:checked')).map((cb) => cb.value);
+    const target = Number(document.getElementById('perf-target').value);
+
+    const res = await api('/algorithms/performance', {
+      method: 'POST',
+      body: JSON.stringify({ algorithms: selected, dataset: state.dataset, target }),
+    });
+
+    const tbody = document.getElementById('perf-results-body');
+    tbody.innerHTML = res.results
+      .map((r) => {
+        const ops = Object.entries(r.metrics)
+          .map(([k, v]) => `${k}: ${Number(v).toLocaleString()}`)
+          .join(' | ');
+        return `
+          <tr>
+            <td><strong>${r.algorithm}</strong></td>
+            <td>${r.datasetSize.toLocaleString()}</td>
+            <td><code>${r.executionTimeMs} ms</code></td>
+            <td>${ops}</td>
+            <td>${r.result}</td>
+          </tr>`;
+      })
+      .join('');
+  } catch (err) {
+    showToast(err.message);
+  }
+});
+
+// Practice quizzes, progress, and feedback
+async function loadStudentProgress() {
+  try {
+    const [summary, attempts] = await Promise.all([api('/progress'), api('/quiz-attempts/me')]);
+    updateHud(summary);
+
+    document.getElementById('progress-list').innerHTML = summary.topicProgress
+      .map(
+        (p) => `
+        <div class="list-item">
+          <div>
+            <strong>${p.topicTitle}</strong>
+            <div class="muted">Practice XP: ${p.points}</div>
+          </div>
+          <span class="pill">${p.status}</span>
+        </div>`
+      )
+      .join('');
+
+    document.getElementById('attempts-list').innerHTML =
+      attempts.length === 0
+        ? '<p class="muted">No quiz attempts yet.</p>'
+        : attempts
+            .map(
+              (a) => `
+            <div class="list-item">
+              <div>
+                <strong>${a.quiz_title}</strong>
+                <span class="pill ${a.mode === 'classroom' ? '' : 'pill-purple'}" style="margin-left:0.35rem;">${a.mode.toUpperCase()}</span>
+                <div class="muted">${new Date(a.date_taken).toLocaleString()}</div>
+                ${a.instructor_note ? `<div class="instructor-note"><strong>Note:</strong> ${a.instructor_note}</div>` : ''}
+              </div>
+              <span class="pill">${a.instructor_override_score !== null ? `${a.instructor_override_score}% (Override)` : `${a.score}%`}</span>
+            </div>`
+            )
+            .join('');
+  } catch (err) {
+    showToast(err.message);
+  }
+}
+
+async function loadAdventureQuizzes() {
+  try {
+    const quizzes = await api('/quizzes?mode=adventure');
+    document.getElementById('quizzes-list').innerHTML =
+      quizzes.length === 0
+        ? '<p class="muted">No practice quizzes available.</p>'
+        : quizzes
+            .map(
+              (q) => `
+            <div class="list-item">
+              <div>
+                <strong>${q.title}</strong>
+                <div class="muted">Topic: ${q.topic_title} (${q.question_count} questions)${
+                q.best_score !== null ? ` • Best: ${q.best_score}%` : ''
+              }</div>
+              </div>
+              <button class="btn btn-primary btn-sm start-quiz-btn" data-id="${q.quiz_id}">Start Quiz</button>
+            </div>`
+            )
+            .join('');
+
+    document.querySelectorAll('.start-quiz-btn').forEach((btn) => {
+      btn.addEventListener('click', () => startAdventureQuiz(Number(btn.dataset.id)));
+    });
+  } catch (err) {
+    showToast(err.message);
+  }
+}
+
+async function startAdventureQuiz(quizId) {
+  try {
+    const data = await api(`/quizzes/${quizId}`);
+    state.activeQuiz = data;
+    document.getElementById('quiz-result-box').classList.add('hidden');
+    document.getElementById('active-quiz-box').classList.remove('hidden');
+    document.getElementById('active-quiz-title').textContent = data.quiz.title;
+
+    const form = document.getElementById('quiz-submit-form');
+    form.innerHTML =
+      data.questions
+        .map((q, idx) => {
+          if (Array.isArray(q.options) && q.options.length > 0) {
+            const radios = q.options
+              .map(
+                (opt) => `
+                <label class="radio-option">
+                  <input type="radio" name="q_${q.questionId}" value="${opt}" required />
+                  <span>${opt}</span>
+                </label>`
+              )
+              .join('');
+            return `<div><div class="muted" style="margin-bottom:0.35rem;">${idx + 1}. ${q.questionText}</div>${radios}</div>`;
+          }
+          return `
+            <label>
+              <span>${idx + 1}. ${q.questionText}</span>
+              <input type="text" name="q_${q.questionId}" placeholder="Type your answer" required />
+            </label>`;
+        })
+        .join('') + `<button type="submit" class="btn btn-secondary">Submit Answers</button>`;
+  } catch (err) {
+    showToast(err.message);
+  }
+}
+
+document.getElementById('quiz-submit-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (!state.activeQuiz) return;
+
+  const answers = {};
+  state.activeQuiz.questions.forEach((q) => {
+    const checkedRadio = e.target.querySelector(`input[name="q_${q.questionId}"]:checked`);
+    const textInput = e.target.querySelector(`input[type="text"][name="q_${q.questionId}"]`);
+    answers[q.questionId] = checkedRadio ? checkedRadio.value : textInput ? textInput.value : '';
+  });
+
+  try {
+    const res = await api(`/quizzes/${state.activeQuiz.quiz.quizId}/submit`, {
+      method: 'POST',
+      body: JSON.stringify({ answers }),
+    });
+
+    document.getElementById('active-quiz-box').classList.add('hidden');
+    const resBox = document.getElementById('quiz-result-box');
+    resBox.classList.remove('hidden');
+    resBox.innerHTML = `
+      <h4>Score: ${res.score}% (${res.correctCount}/${res.totalQuestions}) (+${res.pointsEarned} XP)</h4>
+      <div class="item-list" style="margin-top:0.6rem;">
+        ${res.breakdown
+          .map(
+            (b) => `
+          <div class="list-item">
+            <div>
+              <strong>${b.questionText}</strong>
+              <div class="muted">Your answer: ${b.userAnswer} | Expected: ${b.correctAnswer}</div>
+            </div>
+            <span class="pill">${b.isCorrect ? 'CORRECT' : 'INCORRECT'}</span>
+          </div>`
+          )
+          .join('')}
+      </div>`;
+
+    updateHud(res.progressSummary);
+    loadStudentProgress();
+    loadAdventureQuizzes();
+    loadAdventureHub();
+    showToast(`Quiz submitted (+${res.pointsEarned} XP).`);
+  } catch (err) {
+    showToast(err.message);
+  }
+});
+
+document.getElementById('feedback-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  try {
+    const rating = Number(document.getElementById('fb-rating').value);
+    const comment = document.getElementById('fb-comment').value;
+    await api('/feedback', {
+      method: 'POST',
+      body: JSON.stringify({ rating, comment }),
+    });
+    document.getElementById('fb-comment').value = '';
+    showToast('Thank you! Feedback saved.');
+  } catch (err) {
+    showToast(err.message);
+  }
+});
+
+// Instructor console
+document.getElementById('admin-game-mode').addEventListener('change', (e) => {
+  document.getElementById('admin-game-class-wrap').classList.toggle('hidden', e.target.value !== 'classroom');
+});
+
+document.getElementById('admin-quiz-mode').addEventListener('change', (e) => {
+  document.getElementById('admin-quiz-class-wrap').classList.toggle('hidden', e.target.value !== 'classroom');
+});
+
+document.getElementById('gradebook-class-select').addEventListener('change', (e) => {
+  if (e.target.value) loadGradebook(Number(e.target.value));
+});
+
+document.getElementById('save-weights-btn').addEventListener('click', async () => {
+  try {
+    const classroomId = Number(document.getElementById('gradebook-class-select').value);
+    if (!classroomId) return;
+    const missionWeight = Number(document.getElementById('gb-mission-weight').value);
+    const quizWeight = Number(document.getElementById('gb-quiz-weight').value);
+    await api(`/admin/classes/${classroomId}/weights`, {
+      method: 'PATCH',
+      body: JSON.stringify({ missionWeight, quizWeight }),
+    });
+    showToast('Classroom grade weights updated!');
+    loadGradebook(classroomId);
+    loadAdminConsole();
+  } catch (err) {
+    showToast(err.message);
+  }
+});
+
+document.getElementById('export-gradebook-csv-btn').addEventListener('click', async () => {
+  try {
+    const classroomId = Number(document.getElementById('gradebook-class-select').value);
+    if (!classroomId) return showToast('Select a classroom first.');
+
+    const res = await fetch(`/api/admin/classes/${classroomId}/gradebook.csv`, {
+      headers: { Authorization: `Bearer ${state.token}` },
+    });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      throw new Error(data.error || data.message || 'Failed to export gradebook CSV.');
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `classroom-${classroomId}-gradebook.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    showToast('Gradebook CSV downloaded!');
+  } catch (err) {
+    showToast(err.message);
+  }
+});
+
+async function loadGradebook(classroomId) {
+  try {
+    const gb = await api(`/admin/classes/${classroomId}/gradebook`);
+    document.getElementById('gb-mission-weight').value = gb.classroom.missionWeight;
+    document.getElementById('gb-quiz-weight').value = gb.classroom.quizWeight;
+
+    const tbody = document.getElementById('gradebook-tbody');
+    tbody.innerHTML =
+      gb.students.length === 0
+        ? '<tr><td colspan="8" class="muted">No students enrolled in this classroom yet.</td></tr>'
+        : gb.students
+            .map(
+              (s) => `
+            <tr>
+              <td><strong>${s.name}</strong><br/><small class="muted">@${s.username}</small></td>
+              <td><code>${s.classroomPoints} XP</code></td>
+              <td>${s.missionsCompleted} / ${s.totalMissions}</td>
+              <td><strong>${s.missionGradePct}%</strong> <small class="muted">(${s.missionPointsEarned}/${s.missionPointsPossible})</small></td>
+              <td>${s.quizzesCompleted} / ${s.totalQuizzes}</td>
+              <td><strong>${s.quizGradePct}%</strong></td>
+              <td><span class="pill">${s.overallGradePct}%</span></td>
+              <td><span class="pill pill-purple" title="Non-graded self-study indicator">${s.extraPracticeAdventureXp} XP</span></td>
+            </tr>`
+            )
+            .join('');
+  } catch (err) {
+    showToast(err.message);
+  }
+}
+
+async function loadAdminConsole() {
+  try {
+    const [classes, games, topics, quizzes, users, reports] = await Promise.all([
+      api('/admin/classes'),
+      api('/admin/games'),
+      api('/topics'),
+      api('/quizzes'),
+      api('/admin/users'),
+      api('/admin/reports'),
+    ]);
+
+    const classOptionsHtml = classes
+      .map((c) => `<option value="${c.classroom_id}">${c.title} (${c.section} • ${c.join_code})</option>`)
+      .join('');
+    document.getElementById('admin-game-class').innerHTML = classOptionsHtml;
+    document.getElementById('admin-quiz-class').innerHTML = classOptionsHtml;
+
+    const gbSelect = document.getElementById('gradebook-class-select');
+    const prevSelectedGb = gbSelect.value;
+    gbSelect.innerHTML = classOptionsHtml;
+    if (prevSelectedGb && classes.some((c) => String(c.classroom_id) === prevSelectedGb)) {
+      gbSelect.value = prevSelectedGb;
+    }
+    if (gbSelect.value) {
+      loadGradebook(Number(gbSelect.value));
+    } else {
+      document.getElementById('gradebook-tbody').innerHTML =
+        '<tr><td colspan="8" class="muted">No classrooms yet. Create one below to view its gradebook.</td></tr>';
+    }
+
+    document.getElementById('admin-classes-list').innerHTML = classes
+      .map(
+        (c) => `
+        <div class="list-item">
+          <div>
+            <strong>${c.title}</strong> (${c.section}) • Code: <code>${c.join_code}</code>
+            <div class="muted">${c.student_count} student(s) • Weights: ${c.mission_weight}% Missions / ${c.quiz_weight}% Quizzes</div>
+          </div>
+          <button class="btn btn-danger btn-sm del-class-btn" data-id="${c.classroom_id}">Delete</button>
+        </div>`
+      )
+      .join('');
+
+    document.querySelectorAll('.del-class-btn').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        try {
+          await api(`/admin/classes/${btn.dataset.id}`, { method: 'DELETE' });
+          showToast('Classroom deleted.');
+          loadAdminConsole();
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+    });
+
+    // Published Games list
+    document.getElementById('admin-games-list').innerHTML = games
+      .map(
+        (g) => `
+        <div class="list-item">
+          <div>
+            <strong>${g.title}</strong>
+            <span class="pill ${g.mode === 'classroom' ? '' : 'pill-purple'}">${g.mode.toUpperCase()}</span>
+            <div class="muted">${
+              g.mode === 'classroom'
+                ? `Class: ${g.classroom_title} (<code>${g.join_code}</code>) • Max: ${g.max_points} pts • Policy: ${g.grading_policy}`
+                : `Practice • +${g.points_reward} XP`
+            } • ${g.clear_count} clear(s)</div>
+          </div>
+          <button class="btn btn-danger btn-sm del-game-btn" data-id="${g.game_id}">Delete</button>
+        </div>`
+      )
+      .join('');
+
+    document.querySelectorAll('.del-game-btn').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        try {
+          await api(`/admin/games/${btn.dataset.id}`, { method: 'DELETE' });
+          showToast('Game removed.');
+          loadAdminConsole();
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+    });
+
+    // Topics dropdowns & list
+    const topicOptionsHtml = topics.map((t) => `<option value="${t.topicId}">${t.title}</option>`).join('');
+    document.getElementById('admin-quiz-topic').innerHTML = topicOptionsHtml;
+    document.getElementById('admin-game-topic').innerHTML = topicOptionsHtml;
+
+    document.getElementById('admin-topics-list').innerHTML = topics
+      .map(
+        (t) => `
+        <div class="list-item">
+          <div>
+            <strong>${t.title}</strong>
+            <div class="muted">${t.description}</div>
+          </div>
+          <div class="inline-controls">
+            <button class="btn btn-ghost btn-sm edit-topic-btn" data-id="${t.topicId}" data-title="${t.title}" data-desc="${t.description}">Edit</button>
+            <button class="btn btn-danger btn-sm del-topic-btn" data-id="${t.topicId}">Delete</button>
+          </div>
+        </div>`
+      )
+      .join('');
+
+    document.querySelectorAll('.edit-topic-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.getElementById('edit-topic-id').value = btn.dataset.id;
+        document.getElementById('admin-topic-title').value = btn.dataset.title;
+        document.getElementById('admin-topic-desc').value = btn.dataset.desc;
+        document.getElementById('cancel-topic-edit').classList.remove('hidden');
+      });
+    });
+
+    document.querySelectorAll('.del-topic-btn').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        try {
+          await api(`/admin/topics/${btn.dataset.id}`, { method: 'DELETE' });
+          showToast('Topic deleted.');
+          loadAdminConsole();
+          loadTopics();
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+    });
+
+    // Quizzes
+    document.getElementById('admin-question-quiz').innerHTML = quizzes
+      .map((q) => `<option value="${q.quiz_id}">${q.title} (${q.mode})</option>`)
+      .join('');
+
+    document.getElementById('admin-quizzes-list').innerHTML = quizzes
+      .map(
+        (q) => `
+        <div class="list-item">
+          <div>
+            <strong>${q.title}</strong>
+            <span class="pill ${q.mode === 'classroom' ? '' : 'pill-purple'}">${q.mode.toUpperCase()}</span>
+            <div class="muted">${
+              q.mode === 'classroom' ? `Class: ${q.classroom_title} • Policy: ${q.grading_policy} • ` : ''
+            }Topic: ${q.topic_title} • Questions: ${q.question_count}</div>
+          </div>
+          <button class="btn btn-danger btn-sm del-quiz-btn" data-id="${q.quiz_id}">Delete</button>
+        </div>`
+      )
+      .join('');
+
+    document.querySelectorAll('.del-quiz-btn').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        try {
+          await api(`/admin/quizzes/${btn.dataset.id}`, { method: 'DELETE' });
+          showToast('Quiz deleted.');
+          loadAdminConsole();
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+    });
+
+    // Users
+    document.getElementById('admin-users-list').innerHTML = users
+      .map(
+        (u) => `
+        <div class="list-item">
+          <div>
+            <strong>${u.name}</strong> (<code>${u.username}</code>) • <span class="pill">${u.role}</span>
+            <div class="muted">Status: ${u.is_active ? 'Active' : 'Inactive'}</div>
+          </div>
+          <button class="btn btn-ghost btn-sm toggle-user-btn" data-id="${u.user_id}" data-active="${u.is_active}">
+            ${u.is_active ? 'Deactivate' : 'Activate'}
+          </button>
+        </div>`
+      )
+      .join('');
+
+    document.querySelectorAll('.toggle-user-btn').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        try {
+          const nextActive = btn.dataset.active !== 'true';
+          await api(`/admin/users/${btn.dataset.id}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ isActive: nextActive }),
+          });
+          showToast('User status updated.');
+          loadAdminConsole();
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+    });
+
+    // Dual-Track Student Overview
+    document.getElementById('admin-progress-list').innerHTML = reports.studentProgress
+      .map(
+        (s) => `
+        <div class="list-item">
+          <div>
+            <strong>${s.name}</strong> (<code>${s.username}</code>)
+            <div class="muted">${s.completed_topics} topic(s) completed</div>
+          </div>
+          <div class="inline-controls">
+            <span class="pill">Class: ${s.classroom_points} XP</span>
+            <span class="pill pill-purple">Practice: ${s.adventure_points} XP</span>
+          </div>
+        </div>`
+      )
+      .join('');
+
+    // Reviewable Game Submissions
+    document.getElementById('admin-gamesubs-list').innerHTML =
+      reports.gameSubmissions.length === 0
+        ? '<p class="muted">No game submissions yet.</p>'
+        : reports.gameSubmissions
+            .map(
+              (gs) => `
+            <div class="review-card">
+              <div class="inline-controls" style="justify-content:space-between;">
+                <div>
+                  <strong>${gs.student_name}</strong> • ${gs.game_title}
+                  <span class="pill ${gs.mode === 'classroom' ? '' : 'pill-purple'}">${gs.mode.toUpperCase()}</span>
+                </div>
+                <span class="pill ${gs.is_correct ? '' : 'pill-warn'}">Auto: ${gs.score}/${gs.max_points}</span>
+              </div>
+              <div class="muted">Submitted: <code>${gs.student_answer}</code></div>
+              <div class="inline-controls">
+                <input type="number" class="gs-override-input" data-id="${gs.submission_id}" placeholder="Override score" value="${
+                gs.instructor_override_score ?? ''
+              }" style="width:130px;" />
+                <input type="text" class="gs-note-input" data-id="${gs.submission_id}" placeholder="Instructor review note..." value="${
+                gs.instructor_note ?? ''
+              }" style="flex:1;" />
+                <button type="button" class="btn btn-secondary btn-sm save-gs-review-btn" data-id="${gs.submission_id}">Save</button>
+              </div>
+            </div>`
+            )
+            .join('');
+
+    document.querySelectorAll('.save-gs-review-btn').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        try {
+          const id = btn.dataset.id;
+          const overrideScore = document.querySelector(`.gs-override-input[data-id="${id}"]`).value;
+          const instructorNote = document.querySelector(`.gs-note-input[data-id="${id}"]`).value;
+          await api(`/admin/game-submissions/${id}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ overrideScore, instructorNote }),
+          });
+          showToast('Submission review & override saved!');
+          loadAdminConsole();
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+    });
+
+    // Reviewable Quiz Attempts
+    document.getElementById('admin-attempts-list').innerHTML =
+      reports.attempts.length === 0
+        ? '<p class="muted">No quiz attempts recorded yet.</p>'
+        : reports.attempts
+            .map(
+              (a) => `
+            <div class="review-card">
+              <div class="inline-controls" style="justify-content:space-between;">
+                <div>
+                  <strong>${a.student_name}</strong> • ${a.quiz_title}
+                  <span class="pill ${a.mode === 'classroom' ? '' : 'pill-purple'}">${a.mode.toUpperCase()}</span>
+                </div>
+                <span class="pill">Auto: ${a.score}%</span>
+              </div>
+              <div class="inline-controls">
+                <input type="number" class="qa-override-input" data-id="${a.attempt_id}" placeholder="Override %" value="${
+                a.instructor_override_score ?? ''
+              }" style="width:130px;" />
+                <input type="text" class="qa-note-input" data-id="${a.attempt_id}" placeholder="Instructor note..." value="${
+                a.instructor_note ?? ''
+              }" style="flex:1;" />
+                <button type="button" class="btn btn-secondary btn-sm save-qa-review-btn" data-id="${a.attempt_id}">Save</button>
+              </div>
+            </div>`
+            )
+            .join('');
+
+    document.querySelectorAll('.save-qa-review-btn').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        try {
+          const id = btn.dataset.id;
+          const overrideScore = document.querySelector(`.qa-override-input[data-id="${id}"]`).value;
+          const instructorNote = document.querySelector(`.qa-note-input[data-id="${id}"]`).value;
+          await api(`/admin/quiz-attempts/${id}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ overrideScore, instructorNote }),
+          });
+          showToast('Quiz attempt override & note saved!');
+          loadAdminConsole();
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+    });
+
+    // Feedback
+    document.getElementById('admin-feedback-list').innerHTML =
+      reports.feedback.length === 0
+        ? '<p class="muted">No feedback submitted yet.</p>'
+        : reports.feedback
+            .map(
+              (f) => `
+            <div class="list-item">
+              <div>
+                <strong>${f.name}</strong> • Rating: ${f.rating}/5
+                <div class="muted">${f.comment || '(No comment)'}</div>
+              </div>
+              <button class="btn btn-danger btn-sm del-fb-btn" data-id="${f.feedback_id}">Delete</button>
+            </div>`
+            )
+            .join('');
+
+    document.querySelectorAll('.del-fb-btn').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        try {
+          await api(`/admin/feedback/${btn.dataset.id}`, { method: 'DELETE' });
+          showToast('Feedback deleted.');
+          loadAdminConsole();
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+    });
+  } catch (err) {
+    showToast(err.message);
+  }
+}
+
+document.getElementById('admin-class-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  try {
+    const title = document.getElementById('admin-class-title').value;
+    const section = document.getElementById('admin-class-section').value;
+    const joinCode = document.getElementById('admin-class-code').value;
+    const missionWeight = Number(document.getElementById('admin-class-mweight').value);
+    const quizWeight = Number(document.getElementById('admin-class-qweight').value);
+    const description = document.getElementById('admin-class-desc').value;
+
+    const created = await api('/admin/classes', {
+      method: 'POST',
+      body: JSON.stringify({ title, section, joinCode, missionWeight, quizWeight, description }),
+    });
+    e.target.reset();
+    document.getElementById('admin-class-mweight').value = 50;
+    document.getElementById('admin-class-qweight').value = 50;
+    showToast(`Classroom created! Join Code: ${created.joinCode}`);
+    loadAdminConsole();
+  } catch (err) {
+    showToast(err.message);
+  }
+});
+
+document.getElementById('admin-game-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  try {
+    const payload = {
+      mode: document.getElementById('admin-game-mode').value,
+      classroomId: Number(document.getElementById('admin-game-class').value),
+      topicId: Number(document.getElementById('admin-game-topic').value),
+      gradingPolicy: document.getElementById('admin-game-policy').value,
+      title: document.getElementById('admin-game-title').value,
+      gameType: document.getElementById('admin-game-type').value,
+      algorithmName: document.getElementById('admin-game-algo').value,
+      datasetRaw: document.getElementById('admin-game-dataset').value,
+      targetValue: document.getElementById('admin-game-target').value,
+      pointsReward: Number(document.getElementById('admin-game-points').value),
+      maxPoints: Number(document.getElementById('admin-game-maxpts').value),
+      promptText: document.getElementById('admin-game-prompt').value,
+    };
+    await api('/admin/games', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+    document.getElementById('admin-game-title').value = '';
+    document.getElementById('admin-game-prompt').value = '';
+    showToast('Algorithm game published!');
+    loadAdminConsole();
+  } catch (err) {
+    showToast(err.message);
+  }
+});
+
+document.getElementById('admin-topic-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  try {
+    const id = document.getElementById('edit-topic-id').value;
+    const title = document.getElementById('admin-topic-title').value;
+    const description = document.getElementById('admin-topic-desc').value;
+
+    if (id) {
+      await api(`/admin/topics/${id}`, {
+        method: 'PUT',
+        body: JSON.stringify({ title, description }),
+      });
+      showToast('Topic updated.');
+    } else {
+      await api('/admin/topics', {
+        method: 'POST',
+        body: JSON.stringify({ title, description }),
+      });
+      showToast('Topic created.');
+    }
+
+    document.getElementById('edit-topic-id').value = '';
+    document.getElementById('admin-topic-title').value = '';
+    document.getElementById('admin-topic-desc').value = '';
+    document.getElementById('cancel-topic-edit').classList.add('hidden');
+    loadAdminConsole();
+    loadTopics();
+  } catch (err) {
+    showToast(err.message);
+  }
+});
+
+document.getElementById('cancel-topic-edit').addEventListener('click', () => {
+  document.getElementById('edit-topic-id').value = '';
+  document.getElementById('admin-topic-title').value = '';
+  document.getElementById('admin-topic-desc').value = '';
+  document.getElementById('cancel-topic-edit').classList.add('hidden');
+});
+
+document.getElementById('admin-quiz-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  try {
+    const mode = document.getElementById('admin-quiz-mode').value;
+    const classroomId = Number(document.getElementById('admin-quiz-class').value);
+    const topicId = Number(document.getElementById('admin-quiz-topic').value);
+    const gradingPolicy = document.getElementById('admin-quiz-policy').value;
+    const maxPoints = Number(document.getElementById('admin-quiz-maxpts').value);
+    const title = document.getElementById('admin-quiz-title').value;
+
+    await api('/admin/quizzes', {
+      method: 'POST',
+      body: JSON.stringify({ mode, classroomId, topicId, gradingPolicy, maxPoints, title }),
+    });
+    document.getElementById('admin-quiz-title').value = '';
+    showToast('Quiz created.');
+    loadAdminConsole();
+  } catch (err) {
+    showToast(err.message);
+  }
+});
+
+document.getElementById('admin-question-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  try {
+    const quizId = Number(document.getElementById('admin-question-quiz').value);
+    const questionText = document.getElementById('admin-question-text').value;
+    const optionsText = document.getElementById('admin-question-options').value;
+    const correctAnswer = document.getElementById('admin-question-answer').value;
+    await api('/admin/questions', {
+      method: 'POST',
+      body: JSON.stringify({ quizId, questionText, optionsText, correctAnswer }),
+    });
+    document.getElementById('admin-question-text').value = '';
+    document.getElementById('admin-question-options').value = '';
+    document.getElementById('admin-question-answer').value = '';
+    showToast('Question added.');
+    loadAdminConsole();
+  } catch (err) {
+    showToast(err.message);
+  }
+});
+
+document.getElementById('admin-user-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  try {
+    const name = document.getElementById('admin-user-name').value;
+    const username = document.getElementById('admin-user-username').value;
+    const password = document.getElementById('admin-user-pass').value;
+    const role = document.getElementById('admin-user-role').value;
+    await api('/admin/users', {
+      method: 'POST',
+      body: JSON.stringify({ name, username, password, role, isActive: true }),
+    });
+    e.target.reset();
+    showToast('User created.');
+    loadAdminConsole();
+  } catch (err) {
+    showToast(err.message);
+  }
+});
+
+document.getElementById('admin-reset-activity-btn').addEventListener('click', async () => {
+  if (!window.confirm('Reset all student progress, badges, quiz attempts, submissions, and XP back to 0?')) return;
+  try {
+    const res = await api('/admin/maintenance/reset-activity', { method: 'POST' });
+    showToast(res.message);
+    loadAdminConsole();
+  } catch (err) {
+    showToast(err.message);
+  }
+});
+
+document.getElementById('admin-clean-slate-btn').addEventListener('click', async () => {
+  if (!window.confirm('Remove all student accounts, classrooms, and coursework while keeping the core DSA curriculum and admin accounts?')) return;
+  try {
+    const res = await api('/admin/maintenance/clean-slate', { method: 'POST' });
+    showToast(res.message);
+    loadAdminConsole();
+  } catch (err) {
+    showToast(err.message);
+  }
+});
+
+initSession();

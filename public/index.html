@@ -1,0 +1,760 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DSA Adventure</title>
+  <link rel="stylesheet" href="/css/styles.css" />
+</head>
+<body>
+  <!-- AUTH VIEW -->
+  <div id="login-view" class="auth-wrapper">
+    <div class="auth-card">
+      <span class="brand-badge">DSA ADVENTURE</span>
+      <h1>Welcome Back</h1>
+      <p class="subtitle">Practice data structures and algorithms, or join a class with your instructor's code.</p>
+
+            <div class="auth-switch">
+        <button type="button" id="show-login-tab" class="switch-btn active">Sign In</button>
+        <button type="button" id="show-register-tab" class="switch-btn">Create Account</button>
+      </div>
+
+      <div id="login-error" class="alert alert-error hidden"></div>
+
+      <form id="login-form" class="stack-form">
+        <label>
+          <span>Username</span>
+          <input type="text" id="login-username" placeholder="Enter your username" required />
+        </label>
+        <label>
+          <span>Password</span>
+          <input type="password" id="login-password" placeholder="••••••••" required />
+        </label>
+        <button type="submit" class="btn btn-primary">Sign In</button>
+      </form>
+
+      <form id="register-form" class="stack-form hidden">
+        <label>
+          <span>Account Role</span>
+          <select id="reg-role">
+            <option value="STUDENT">Student</option>
+            <option value="ADMIN">Instructor / Admin</option>
+          </select>
+        </label>
+        <label>
+          <span>Full Name</span>
+          <input type="text" id="reg-name" placeholder="Your full name" required />
+        </label>
+        <label>
+          <span>Username</span>
+          <input type="text" id="reg-username" placeholder="Choose a username" required />
+        </label>
+        <label>
+          <span>Password</span>
+          <input type="password" id="reg-password" placeholder="Minimum 4 characters" minlength="4" required />
+        </label>
+        <label id="reg-joincode-wrap">
+          <span>Classroom Join Code (Optional)</span>
+          <input type="text" id="reg-joincode" placeholder="Enter class code if provided" />
+        </label>
+        <button type="submit" id="reg-submit-btn" class="btn btn-secondary">Create Student Account</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- APP SHELL -->
+  <div id="app-shell" class="hidden">
+    <header class="topbar">
+      <div class="topbar-left">
+        <span class="logo-text">DSA Adventure</span>
+        <span id="role-pill" class="pill">STUDENT</span>
+        <nav id="nav-tabs" class="nav-tabs"></nav>
+      </div>
+      <div class="topbar-right">
+        <div id="gamification-hud" class="hud-group hidden">
+          <div class="hud-box hud-adventure" title="Self-paced Practice XP and level">
+            <span class="hud-tag">PRACTICE</span>
+            <span>Lv.<strong id="hud-adv-level">1</strong> (<span id="hud-adv-rank">Novice Scout</span>)</span>
+            <span class="hud-points"><strong id="hud-adv-points">0</strong> XP</span>
+          </div>
+          <div class="hud-box hud-classroom" title="Classroom XP and level">
+            <span class="hud-tag">CLASSROOM</span>
+            <span>Lv.<strong id="hud-cls-level">1</strong> (<span id="hud-cls-rank">Cadet</span>)</span>
+            <span class="hud-points"><strong id="hud-cls-points">0</strong> XP</span>
+          </div>
+        </div>
+        <span id="user-display" class="muted"></span>
+        <button type="button" id="logout-btn" class="btn btn-ghost btn-sm">Sign Out</button>
+      </div>
+    </header>
+
+    <main class="container">
+      <!-- Practice Mode -->
+      <section id="tab-adventure" class="tab-panel hidden">
+        <div class="section-header">
+          <h2>Practice Mode</h2>
+          <p>Work through challenges and topics at your own pace. Practice XP does not affect course grades.</p>
+        </div>
+
+        <div class="panel adventure-banner">
+          <div>
+            <span class="pill">PRACTICE LEVEL</span>
+            <h3 id="adv-rank-heading" style="margin-top:0.35rem;">Level 1 (Novice Scout)</h3>
+            <p id="adv-rank-sub" class="muted">0 / 100 XP to next level</p>
+          </div>
+          <div id="adv-badges-list" class="badge-strip"></div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header">
+            <div>
+              <h3>Practice Challenges</h3>
+            </div>
+          </div>
+          <div id="adventure-games-list" class="card-grid"></div>
+        </div>
+
+        <div id="adv-arena-card" class="panel arena-card hidden">
+          <div class="panel-header">
+            <div>
+              <span id="adv-arena-badge" class="pill">CHALLENGE</span>
+              <h3 id="adv-arena-title" style="margin-top:0.35rem;">Challenge</h3>
+              <p id="adv-arena-prompt" class="muted"></p>
+            </div>
+            <button type="button" id="close-adv-arena-btn" class="btn btn-ghost btn-sm">Close</button>
+          </div>
+          <div id="adv-arena-body"></div>
+          <div id="adv-arena-feedback" class="alert hidden"></div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header">
+            <div>
+              <h3>Topics</h3>
+              <p class="muted">Select a topic to review its data structures and algorithms.</p>
+            </div>
+          </div>
+          <div id="topics-grid" class="card-grid"></div>
+
+          <div id="topic-detail-card" class="sub-box hidden">
+            <div class="panel-header">
+              <div>
+                <h3 id="detail-topic-title">Topic Details</h3>
+                <p id="detail-topic-desc" class="muted"></p>
+              </div>
+              <button type="button" id="mark-complete-btn" class="btn btn-secondary btn-sm">Mark Completed (+20 XP)</button>
+            </div>
+            <div class="two-col">
+              <div>
+                <h4>Data Structures</h4>
+                <div id="detail-ds-list" class="item-list" style="margin-top:0.5rem;"></div>
+              </div>
+              <div>
+                <h4>Algorithms</h4>
+                <div id="detail-algo-list" class="item-list" style="margin-top:0.5rem;"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="two-col">
+          <div class="panel">
+            <h3>Array Sandbox</h3>
+            <p class="muted">Insert or remove values by index.</p>
+            <div class="inline-controls" style="margin-top:0.75rem;">
+              <input type="number" id="array-val-input" placeholder="Value" style="width:110px;" />
+              <input type="number" id="array-idx-input" placeholder="Index (opt)" style="width:120px;" />
+              <button type="button" id="array-insert-btn" class="btn btn-primary btn-sm">Insert</button>
+              <button type="button" id="array-remove-btn" class="btn btn-danger btn-sm">Remove</button>
+            </div>
+            <div id="array-visual" class="ds-cells"></div>
+            <div id="array-log" class="mono-note">Ready.</div>
+          </div>
+
+          <div class="panel">
+            <h3>Stack Sandbox (LIFO)</h3>
+            <p class="muted">Push, pop, and peek items on the stack.</p>
+            <div class="inline-controls" style="margin-top:0.75rem;">
+              <input type="number" id="stack-val-input" placeholder="Value" style="width:120px;" />
+              <button type="button" id="stack-push-btn" class="btn btn-primary btn-sm">Push</button>
+              <button type="button" id="stack-pop-btn" class="btn btn-danger btn-sm">Pop</button>
+              <button type="button" id="stack-peek-btn" class="btn btn-ghost btn-sm">Peek</button>
+            </div>
+            <div id="stack-visual" class="ds-cells"></div>
+            <div id="stack-log" class="mono-note">Ready.</div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header">
+            <div>
+              <h3>Leaderboard</h3>
+            </div>
+          </div>
+          <div id="adventure-leaderboard-list" class="item-list"></div>
+        </div>
+      </section>
+
+      <!-- Algorithm Lab -->
+      <section id="tab-lab" class="tab-panel hidden">
+        <div class="section-header">
+          <h2>Algorithm Lab</h2>
+          <p>Generate a dataset to step through an algorithm or compare runtime performance.</p>
+        </div>
+
+        <div class="panel">
+          <h3>1. Prepare Dataset</h3>
+          <div class="form-row" style="margin-top:0.75rem;">
+            <label>
+              <span>Dataset Type</span>
+              <select id="ds-type">
+                <option value="random">Random Integers</option>
+                <option value="sorted">Sorted Ascending (Required for Binary/Jump Search)</option>
+                <option value="reverse">Reverse Sorted</option>
+                <option value="duplicates">Many Duplicates</option>
+                <option value="manual">Manual Comma-Separated Input</option>
+              </select>
+            </label>
+            <label id="ds-size-wrap">
+              <span>Size (1 - 100,000)</span>
+              <input type="number" id="ds-size" value="15" min="1" max="100000" />
+            </label>
+            <label id="ds-manual-wrap" class="hidden">
+              <span>Manual Numbers</span>
+              <input type="text" id="ds-manual-input" placeholder="e.g., 10, 25, 30, 45, 60" />
+            </label>
+            <button type="button" id="generate-ds-btn" class="btn btn-primary">Prepare Dataset</button>
+          </div>
+          <div id="dataset-preview" class="mono-box">No dataset prepared yet.</div>
+        </div>
+
+        <div class="panel">
+          <h3>2. Step-by-Step Visualization Mode</h3>
+          <div class="form-row" style="margin-top:0.75rem;">
+            <label>
+              <span>Algorithm</span>
+              <select id="viz-algo">
+                <option value="Bubble Sort">Bubble Sort</option>
+                <option value="Selection Sort">Selection Sort</option>
+                <option value="Merge Sort">Merge Sort</option>
+                <option value="Quick Sort">Quick Sort</option>
+                <option value="Linear Search">Linear Search</option>
+                <option value="Binary Search">Binary Search</option>
+                <option value="Jump Search">Jump Search</option>
+              </select>
+            </label>
+            <label>
+              <span>Search Target (for Searching Algorithms)</span>
+              <input type="number" id="viz-target" value="42" />
+            </label>
+            <button type="button" id="run-viz-btn" class="btn btn-secondary">Generate Trace</button>
+          </div>
+
+          <div class="viz-stage">
+            <div id="viz-bars" class="viz-bars"></div>
+            <div id="viz-step-msg" class="step-banner">Prepare a dataset and click Generate Trace.</div>
+            <div class="viz-controls">
+              <button type="button" id="viz-prev-btn" class="btn btn-ghost btn-sm" disabled>&larr; Prev</button>
+              <button type="button" id="viz-play-btn" class="btn btn-primary btn-sm" disabled>&#9654; Play</button>
+              <button type="button" id="viz-next-btn" class="btn btn-ghost btn-sm" disabled>Next &rarr;</button>
+              <span id="viz-counter" class="muted" style="margin-left:auto;">Step 0 / 0</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <h3>3. Performance Benchmark Comparison</h3>
+          <div class="checkbox-group">
+            <label><input type="checkbox" class="perf-algo-cb" value="Bubble Sort" checked /> Bubble Sort</label>
+            <label><input type="checkbox" class="perf-algo-cb" value="Selection Sort" checked /> Selection Sort</label>
+            <label><input type="checkbox" class="perf-algo-cb" value="Merge Sort" checked /> Merge Sort</label>
+            <label><input type="checkbox" class="perf-algo-cb" value="Quick Sort" checked /> Quick Sort</label>
+            <label><input type="checkbox" class="perf-algo-cb" value="Linear Search" /> Linear Search</label>
+            <label><input type="checkbox" class="perf-algo-cb" value="Binary Search" /> Binary Search</label>
+            <label><input type="checkbox" class="perf-algo-cb" value="Jump Search" /> Jump Search</label>
+          </div>
+          <div class="inline-controls">
+            <input type="number" id="perf-target" value="42" placeholder="Target (if searching)" style="width:170px;" />
+            <button type="button" id="run-perf-btn" class="btn btn-primary">Run Benchmark</button>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Algorithm</th>
+                  <th>Size</th>
+                  <th>Execution Time</th>
+                  <th>Operations</th>
+                  <th>Result</th>
+                </tr>
+              </thead>
+              <tbody id="perf-results-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- Practice Quizzes & Progress -->
+      <section id="tab-quizzes" class="tab-panel hidden">
+        <div class="section-header">
+          <h2>Quizzes &amp; Progress</h2>
+        </div>
+
+        <div class="two-col">
+          <div class="panel">
+            <h3>Practice Quizzes</h3>
+            <div id="quizzes-list" class="item-list" style="margin-top:0.75rem;"></div>
+
+            <div id="active-quiz-box" class="sub-box hidden">
+              <h4 id="active-quiz-title" style="margin-bottom:0.75rem;">Quiz</h4>
+              <form id="quiz-submit-form" class="stack-form"></form>
+            </div>
+
+            <div id="quiz-result-box" class="sub-box hidden"></div>
+          </div>
+
+          <div class="stack-col">
+            <div class="panel">
+              <h3>Topic Progress</h3>
+              <div id="progress-list" class="item-list" style="margin-top:0.75rem;"></div>
+            </div>
+
+            <div class="panel">
+              <h3>Recent Quiz Attempts</h3>
+              <div id="attempts-list" class="item-list" style="margin-top:0.75rem;"></div>
+            </div>
+
+            <div class="panel">
+              <h3>Feedback</h3>
+              <form id="feedback-form" class="stack-form" style="margin-top:0.75rem;">
+                <label>
+                  <span>Rating (1-5)</span>
+                  <select id="fb-rating">
+                    <option value="5">5 - Excellent</option>
+                    <option value="4">4 - Good</option>
+                    <option value="3">3 - Fair</option>
+                    <option value="2">2 - Needs Work</option>
+                    <option value="1">1 - Poor</option>
+                  </select>
+                </label>
+                <label>
+                  <span>Comment</span>
+                  <textarea id="fb-comment" rows="2" placeholder="Share suggestions or bugs..."></textarea>
+                </label>
+                <button type="submit" class="btn btn-primary btn-sm">Send Feedback</button>
+              </form>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Student Classrooms -->
+      <section id="tab-classroom" class="tab-panel hidden">
+        <div class="section-header">
+          <h2>Classrooms</h2>
+        </div>
+
+        <div class="panel join-banner">
+          <div>
+            <h3>Join a Classroom</h3>
+            <p class="muted">Enter the class code from your instructor.</p>
+          </div>
+          <form id="join-class-form" class="inline-controls">
+            <input type="text" id="join-code-input" placeholder="DSA-2026" required />
+            <button type="submit" class="btn btn-primary">Join Class</button>
+          </form>
+        </div>
+
+        <div id="student-classes-grid" class="card-grid"></div>
+
+        <div id="class-leaderboard-card" class="panel hidden">
+          <div class="panel-header">
+            <div>
+              <span class="pill">STANDINGS</span>
+              <h3 id="class-lb-title" style="margin-top:0.3rem;">Class Leaderboard</h3>
+            </div>
+            <button type="button" id="close-class-lb-btn" class="btn btn-ghost btn-sm">Close</button>
+          </div>
+          <div id="class-leaderboard-list" class="item-list"></div>
+        </div>
+
+        <div id="game-arena-card" class="panel arena-card hidden">
+          <div class="panel-header">
+            <div>
+              <span id="arena-badge" class="pill">MISSION</span>
+              <h3 id="arena-title" style="margin-top:0.35rem;">Algorithm Mission</h3>
+              <p id="arena-prompt" class="muted"></p>
+            </div>
+            <button type="button" id="close-arena-btn" class="btn btn-ghost btn-sm">Close</button>
+          </div>
+          <div id="arena-body"></div>
+          <div id="arena-feedback" class="alert hidden"></div>
+        </div>
+
+        <div id="class-quiz-runner" class="panel arena-card hidden">
+          <div class="panel-header">
+            <div>
+              <span class="pill">COURSE QUIZ</span>
+              <h3 id="class-quiz-title" style="margin-top:0.35rem;">Course Quiz</h3>
+            </div>
+            <button type="button" id="close-class-quiz-btn" class="btn btn-ghost btn-sm">Close Quiz</button>
+          </div>
+          <form id="class-quiz-form" class="stack-form"></form>
+          <div id="class-quiz-result" class="sub-box hidden"></div>
+        </div>
+
+        <div class="two-col">
+          <div class="panel">
+            <div class="panel-header">
+              <div>
+                <h3>Assigned Missions</h3>
+              </div>
+            </div>
+            <div id="student-games-list" class="item-list"></div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-header">
+              <div>
+                <h3>Assigned Quizzes</h3>
+              </div>
+            </div>
+            <div id="student-class-quizzes-list" class="item-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Instructor Classrooms & Gradebook -->
+      <section id="tab-admin-classes" class="tab-panel hidden">
+        <div class="section-header">
+          <h2>Classrooms &amp; Gradebook</h2>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header">
+            <div>
+              <span class="pill">GRADEBOOK</span>
+              <h3 style="margin-top:0.3rem;">Gradebook</h3>
+              <p class="muted">Grades include classroom assignments only. Practice XP is shown for reference.</p>
+            </div>
+            <div class="inline-controls">
+              <select id="gradebook-class-select"></select>
+              <button type="button" id="export-gradebook-csv-btn" class="btn btn-secondary btn-sm">Export CSV</button>
+            </div>
+          </div>
+
+          <div class="inline-controls" style="margin-bottom:0.85rem;">
+            <span class="muted">Category Weights:</span>
+            <label style="flex:0 0 auto;flex-direction:row;align-items:center;">
+              <span>Missions %</span>
+              <input type="number" id="gb-mission-weight" min="0" max="100" value="50" style="width:75px;" />
+            </label>
+            <label style="flex:0 0 auto;flex-direction:row;align-items:center;">
+              <span>Quizzes %</span>
+              <input type="number" id="gb-quiz-weight" min="0" max="100" value="50" style="width:75px;" />
+            </label>
+            <button type="button" id="save-weights-btn" class="btn btn-ghost btn-sm">Update Weights</button>
+          </div>
+
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Student</th>
+                  <th>Classroom XP</th>
+                  <th>Missions</th>
+                  <th>Mission Grade</th>
+                  <th>Quizzes</th>
+                  <th>Quiz Grade</th>
+                  <th>Course Grade</th>
+                  <th>Practice XP</th>
+                </tr>
+              </thead>
+              <tbody id="gradebook-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="two-col">
+          <!-- CREATE CLASSROOM -->
+          <div class="panel">
+            <h3>Create Classroom</h3>
+            <form id="admin-class-form" class="stack-form" style="margin-top:0.75rem;">
+              <label>
+                <span>Classroom Title</span>
+                <input type="text" id="admin-class-title" placeholder="CS 201: Data Structures & Algorithms" required />
+              </label>
+              <label>
+                <span>Section</span>
+                <input type="text" id="admin-class-section" placeholder="BSCS 2-B" required />
+              </label>
+              <div class="form-row" style="margin-bottom:0;">
+                <label>
+                  <span>Custom Class Code (Opt.)</span>
+                  <input type="text" id="admin-class-code" placeholder="DSA-2026" />
+                </label>
+                <label>
+                  <span>Mission Weight (%)</span>
+                  <input type="number" id="admin-class-mweight" value="50" min="0" max="100" />
+                </label>
+                <label>
+                  <span>Quiz Weight (%)</span>
+                  <input type="number" id="admin-class-qweight" value="50" min="0" max="100" />
+                </label>
+              </div>
+              <label>
+                <span>Description</span>
+                <textarea id="admin-class-desc" rows="2" placeholder="Course description..."></textarea>
+              </label>
+              <button type="submit" class="btn btn-primary">Create Classroom</button>
+            </form>
+
+            <hr class="divider" />
+            <h4>Active Classrooms</h4>
+            <div id="admin-classes-list" class="item-list" style="margin-top:0.6rem;"></div>
+          </div>
+
+          <!-- ASSIGN GAME (CLASSROOM OR ADVENTURE) -->
+          <div class="panel">
+            <h3>Assign Algorithm Game</h3>
+            <form id="admin-game-form" class="stack-form" style="margin-top:0.75rem;">
+              <div class="form-row" style="margin-bottom:0;">
+                <label>
+                  <span>Mode</span>
+                  <select id="admin-game-mode">
+                    <option value="classroom">Classroom Mission (Graded)</option>
+                    <option value="adventure">Practice Challenge</option>
+                  </select>
+                </label>
+                <label id="admin-game-class-wrap">
+                  <span>Target Classroom</span>
+                  <select id="admin-game-class"></select>
+                </label>
+              </div>
+              <div class="form-row" style="margin-bottom:0;">
+                <label>
+                  <span>Related Topic</span>
+                  <select id="admin-game-topic"></select>
+                </label>
+                <label>
+                  <span>Grading Policy</span>
+                  <select id="admin-game-policy">
+                    <option value="best">Best Attempt</option>
+                    <option value="latest">Latest Attempt</option>
+                    <option value="first">First Attempt</option>
+                  </select>
+                </label>
+              </div>
+              <label>
+                <span>Mission Title</span>
+                <input type="text" id="admin-game-title" placeholder="Binary Search Next-Step Challenge" required />
+              </label>
+              <div class="form-row" style="margin-bottom:0;">
+                <label>
+                  <span>Game Type</span>
+                  <select id="admin-game-type">
+                    <option value="PREDICT_NEXT_STEP">Predict Next Step</option>
+                    <option value="SORT_BUILDER">Interactive Array Swap Puzzle</option>
+                    <option value="COMPLEXITY_ARENA">Complexity Speed Arena</option>
+                  </select>
+                </label>
+                <label>
+                  <span>Algorithm</span>
+                  <select id="admin-game-algo">
+                    <option value="Binary Search">Binary Search</option>
+                    <option value="Linear Search">Linear Search</option>
+                    <option value="Jump Search">Jump Search</option>
+                    <option value="Bubble Sort">Bubble Sort</option>
+                    <option value="Selection Sort">Selection Sort</option>
+                    <option value="Merge Sort">Merge Sort</option>
+                    <option value="Quick Sort">Quick Sort</option>
+                  </select>
+                </label>
+              </div>
+              <label>
+                <span>Dataset (comma-separated numbers, or element count for Speed Arena)</span>
+                <input type="text" id="admin-game-dataset" value="10, 20, 30, 40, 50, 60, 70" />
+              </label>
+              <div class="form-row" style="margin-bottom:0;">
+                <label>
+                  <span>Target / Time Limit (ms)</span>
+                  <input type="number" id="admin-game-target" value="50" />
+                </label>
+                <label>
+                  <span>XP Reward</span>
+                  <input type="number" id="admin-game-points" value="50" min="10" max="500" />
+                </label>
+                <label>
+                  <span>Max Grade Pts</span>
+                  <input type="number" id="admin-game-maxpts" value="100" min="10" max="1000" />
+                </label>
+              </div>
+              <label>
+                <span>Challenge Prompt</span>
+                <textarea id="admin-game-prompt" rows="2" placeholder="Explain what the student must predict or solve..." required></textarea>
+              </label>
+              <button type="submit" class="btn btn-secondary">Publish Algorithm Game</button>
+            </form>
+
+            <hr class="divider" />
+            <h4>Published Games</h4>
+            <div id="admin-games-list" class="item-list" style="margin-top:0.6rem;"></div>
+          </div>
+        </div>
+
+        <!-- ASSIGN QUIZZES & QUESTIONS -->
+        <div class="panel">
+          <h3>Create Quiz &amp; Add Questions</h3>
+          <div class="two-col" style="margin-top:0.75rem;margin-bottom:0;">
+            <form id="admin-quiz-form" class="stack-form">
+              <div class="form-row" style="margin-bottom:0;">
+                <label>
+                  <span>Quiz Mode</span>
+                  <select id="admin-quiz-mode">
+                    <option value="classroom">Course Quiz (Classroom Graded)</option>
+                    <option value="adventure">Practice Quiz</option>
+                  </select>
+                </label>
+                <label id="admin-quiz-class-wrap">
+                  <span>Target Classroom</span>
+                  <select id="admin-quiz-class"></select>
+                </label>
+              </div>
+              <div class="form-row" style="margin-bottom:0;">
+                <label>
+                  <span>Topic</span>
+                  <select id="admin-quiz-topic"></select>
+                </label>
+                <label>
+                  <span>Grading Policy</span>
+                  <select id="admin-quiz-policy">
+                    <option value="best">Best Attempt</option>
+                    <option value="latest">Latest Attempt</option>
+                    <option value="first">First Attempt</option>
+                  </select>
+                </label>
+                <label>
+                  <span>Max Grade Pts</span>
+                  <input type="number" id="admin-quiz-maxpts" value="100" min="10" max="1000" />
+                </label>
+              </div>
+              <label>
+                <span>Quiz Title</span>
+                <input type="text" id="admin-quiz-title" placeholder="Sorting Complexity Assessment" required />
+              </label>
+              <button type="submit" class="btn btn-primary btn-sm">Create Quiz</button>
+            </form>
+
+            <form id="admin-question-form" class="stack-form">
+              <label>
+                <span>Target Quiz</span>
+                <select id="admin-question-quiz"></select>
+              </label>
+              <label>
+                <span>Question Text</span>
+                <input type="text" id="admin-question-text" placeholder="What is the worst-case complexity of Quick Sort?" required />
+              </label>
+              <label>
+                <span>Multiple-Choice Options (comma-separated)</span>
+                <input type="text" id="admin-question-options" placeholder="O(n), O(n log n), O(n^2), O(log n)" />
+              </label>
+              <label>
+                <span>Exact Correct Answer</span>
+                <input type="text" id="admin-question-answer" placeholder="O(n^2)" required />
+              </label>
+              <button type="submit" class="btn btn-secondary btn-sm">Add Question</button>
+            </form>
+          </div>
+          <div id="admin-quizzes-list" class="item-list" style="margin-top:0.85rem;"></div>
+        </div>
+      </section>
+
+      <!-- Instructor Submissions, Topics & Users -->
+      <section id="tab-admin" class="tab-panel hidden">
+        <div class="section-header">
+          <h2>Submissions, Topics &amp; Users</h2>
+        </div>
+
+        <div class="two-col">
+          <div class="panel">
+            <h3>Game Submissions</h3>
+            <div id="admin-gamesubs-list" class="item-list" style="margin-top:0.75rem;"></div>
+          </div>
+
+          <div class="panel">
+            <h3>Quiz Attempts</h3>
+            <div id="admin-attempts-list" class="item-list" style="margin-top:0.75rem;"></div>
+          </div>
+        </div>
+
+        <div class="two-col">
+          <div class="panel">
+            <h3>Topics</h3>
+            <form id="admin-topic-form" class="stack-form" style="margin-top:0.75rem;">
+              <input type="hidden" id="edit-topic-id" />
+              <label>
+                <span>Topic Title</span>
+                <input type="text" id="admin-topic-title" required />
+              </label>
+              <label>
+                <span>Description</span>
+                <textarea id="admin-topic-desc" rows="2" required></textarea>
+              </label>
+              <div class="inline-controls">
+                <button type="submit" class="btn btn-primary btn-sm">Save Topic</button>
+                <button type="button" id="cancel-topic-edit" class="btn btn-ghost btn-sm hidden">Cancel Edit</button>
+              </div>
+            </form>
+            <div id="admin-topics-list" class="item-list" style="margin-top:0.85rem;"></div>
+          </div>
+
+          <div class="panel">
+            <h3>Users</h3>
+            <form id="admin-user-form" class="stack-form" style="margin-top:0.75rem;">
+              <label><span>Full Name</span><input type="text" id="admin-user-name" required /></label>
+              <label><span>Username</span><input type="text" id="admin-user-username" required /></label>
+              <label><span>Password</span><input type="password" id="admin-user-pass" required /></label>
+              <label>
+                <span>Role</span>
+                <select id="admin-user-role">
+                  <option value="STUDENT">STUDENT</option>
+                  <option value="ADMIN">ADMIN (Instructor)</option>
+                </select>
+              </label>
+              <button type="submit" class="btn btn-primary btn-sm">Create User</button>
+            </form>
+            <div id="admin-users-list" class="item-list" style="margin-top:0.85rem;"></div>
+          </div>
+        </div>
+
+        <div class="two-col">
+          <div class="panel">
+            <h3>Student Progress</h3>
+            <div id="admin-progress-list" class="item-list" style="margin-top:0.75rem;"></div>
+          </div>
+          <div class="panel">
+            <h3>Student Feedback</h3>
+            <div id="admin-feedback-list" class="item-list" style="margin-top:0.75rem;"></div>
+          </div>
+        </div>
+        <div class="panel" style="margin-top:1rem;">
+          <div class="panel-header">
+            <div>
+              <span class="pill">MAINTENANCE</span>
+              <h3 style="margin-top:0.3rem;">Database Cleanup</h3>
+              <p class="muted">Reset student activity or remove demo students and classrooms while keeping topics and admin accounts.</p>
+            </div>
+            <div class="inline-controls">
+              <button type="button" id="admin-reset-activity-btn" class="btn btn-ghost btn-sm">Reset Student Activity</button>
+              <button type="button" id="admin-clean-slate-btn" class="btn btn-danger btn-sm">Remove Demo Data</button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div id="global-toast" class="toast hidden"></div>
+  <script src="/js/app.js"></script>
+</body>
+</html>

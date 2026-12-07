@@ -1900,551 +1900,9 @@ initSession();
   });
 });
 
-
-// Instructor Scoreboard Search, Category Filter & Direct Student Selector
-function initInstructorSearchAndEnroll() {
-  if (document.getElementById('instructor-tools-bar')) return;
-
-  const gbContainer = document.getElementById('admin-gradebook') || document.getElementById('gradebook-table')?.parentElement;
-  if (gbContainer) {
-    const bar = document.createElement('div');
-    bar.id = 'instructor-tools-bar';
-    bar.className = 'inline-controls';
-    bar.style.cssText = 'margin:0.75rem 0; flex-wrap:wrap; gap:0.5rem;';
-    bar.innerHTML = `
-      <input type="text" id="gb-student-search" placeholder="Search student by name or username..." style="min-width:220px;" />
-      <select id="gb-standing-filter">
-        <option value="ALL">All Class Standings</option>
-        <option value="EXCELLENT">Excellent (90%+)</option>
-        <option value="PASSING">Passing (75% - 89%)</option>
-        <option value="NEEDS_ATTENTION">Needs Attention (&lt; 75%)</option>
-        <option value="NO_GRADES">No Grades Yet</option>
-      </select>
-      <select id="gb-enroll-student-select" style="min-width:210px;">
-        <option value="">Select student to enroll...</option>
-      </select>
-      <button type="button" id="gb-enroll-student-btn" class="btn btn-primary btn-sm">Add to Classroom</button>
-    `;
-    gbContainer.prepend(bar);
-
-    const filterGradebookRows = () => {
-      const q = (document.getElementById('gb-student-search')?.value || '').trim().toLowerCase();
-      const cat = document.getElementById('gb-standing-filter')?.value || 'ALL';
-      gbContainer.querySelectorAll('tbody tr').forEach((tr) => {
-        const text = tr.textContent.toLowerCase();
-        const matchesQuery = !q || text.includes(q);
-        const pctMatch = tr.textContent.match(/(\d+(?:\.\d+)?)%/g);
-        const lastPct = pctMatch ? parseFloat(pctMatch[pctMatch.length - 1]) : null;
-        let matchesCat = true;
-        if (cat === 'EXCELLENT') matchesCat = lastPct !== null && lastPct >= 90;
-        else if (cat === 'PASSING') matchesCat = lastPct !== null && lastPct >= 75 && lastPct < 90;
-        else if (cat === 'NEEDS_ATTENTION') matchesCat = lastPct !== null && lastPct < 75;
-        else if (cat === 'NO_GRADES') matchesCat = lastPct === null || text.includes('n/a') || text.includes('no grades');
-        tr.style.display = matchesQuery && matchesCat ? '' : 'none';
-      });
-    };
-
-    document.getElementById('gb-student-search')?.addEventListener('input', filterGradebookRows);
-    document.getElementById('gb-standing-filter')?.addEventListener('change', filterGradebookRows);
-
-    const refreshStudentDropdown = async () => {
-      try {
-        const users = await api('/admin/users');
-        const sel = document.getElementById('gb-enroll-student-select');
-        if (!sel || !Array.isArray(users)) return;
-        const students = users.filter((u) => u.role === 'STUDENT' && u.isActive !== false && u.is_active !== false);
-        sel.innerHTML = '<option value="">Select student to enroll...</option>' +
-          students.map((s) => `<option value="${s.userId ?? s.user_id}">${s.name} (@${s.username})</option>`).join('');
-      } catch (_) {}
-    };
-
-    refreshStudentDropdown();
-
-    document.getElementById('gb-enroll-student-btn')?.addEventListener('click', async () => {
-      const classSelect = document.getElementById('admin-gradebook-class') || document.getElementById('gradebook-class-select');
-      const classroomId = classSelect?.value;
-      const userId = document.getElementById('gb-enroll-student-select')?.value;
-      if (!classroomId) return showToast('Select a classroom first.');
-      if (!userId) return showToast('Select a student to enroll.');
-      try {
-        const res = await api(`/admin/classes/${classroomId}/enroll`, {
-          method: 'POST',
-          body: JSON.stringify({ userId: Number(userId) }),
-        });
-        showToast(res.message || 'Student enrolled.');
-        classSelect.dispatchEvent(new Event('change'));
-      } catch (err) {
-        showToast(err.message);
-      }
-    });
-  }
-
-  const usersContainer = document.getElementById('admin-users-list');
-  if (usersContainer && !document.getElementById('admin-user-search')) {
-    const uBar = document.createElement('div');
-    uBar.className = 'inline-controls';
-    uBar.style.cssText = 'margin-bottom:0.75rem; gap:0.5rem;';
-    uBar.innerHTML = `
-      <input type="text" id="admin-user-search" placeholder="Search users by name or username..." style="min-width:220px;" />
-      <select id="admin-user-role-filter">
-        <option value="ALL">All Roles</option>
-        <option value="STUDENT">Students Only</option>
-        <option value="ADMIN">Instructors / Admins Only</option>
-      </select>
-    `;
-    usersContainer.parentElement?.insertBefore(uBar, usersContainer);
-
-    const filterUsers = () => {
-      const q = (document.getElementById('admin-user-search')?.value || '').trim().toLowerCase();
-      const role = document.getElementById('admin-user-role-filter')?.value || 'ALL';
-      Array.from(usersContainer.children).forEach((item) => {
-        const text = item.textContent.toLowerCase();
-        const matchText = !q || text.includes(q);
-        const matchRole = role === 'ALL' || (role === 'STUDENT' && text.includes('student')) || (role === 'ADMIN' && text.includes('admin'));
-        item.style.display = matchText && matchRole ? '' : 'none';
-      });
-    };
-
-    document.getElementById('admin-user-search')?.addEventListener('input', filterUsers);
-    document.getElementById('admin-user-role-filter')?.addEventListener('change', filterUsers);
-  }
-}
-
-document.addEventListener('DOMContentLoaded', () => {
-  setTimeout(initInstructorSearchAndEnroll, 400);
-});
-
-
-// Multi-Class Teaching Hub, Classroom Scoreboard & Roster Controls
-function initMultiClassAndScoreboard() {
-  if (document.getElementById('multi-class-hub')) return;
-
-  const gbContainer = document.getElementById('admin-gradebook') || document.getElementById('gradebook-table')?.parentElement;
-  const classSelect = document.getElementById('admin-gradebook-class') || document.getElementById('gradebook-class-select');
-  if (!gbContainer || !classSelect) return;
-
-  // A. Multi-Class Teaching Hub above the gradebook selector
-  const hub = document.createElement('div');
-  hub.id = 'multi-class-hub';
-  hub.className = 'panel';
-  hub.style.cssText = 'margin-bottom:1rem; padding:1rem; background:var(--surface-alt);';
-  hub.innerHTML = `
-    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem; margin-bottom:0.75rem;">
-      <div>
-        <strong>Teaching Sections Overview</strong>
-        <span class="muted" style="margin-left:0.5rem; font-size:0.85rem;">Click a class card to open its scoreboard and gradebook</span>
-      </div>
-      <div class="inline-controls" style="gap:0.5rem; flex-wrap:wrap;">
-        <input type="text" id="multi-class-search" placeholder="Filter classes by name, section, or code..." style="min-width:230px;" />
-        <select id="multi-class-sort">
-          <option value="NEWEST">Sort: Newest First</option>
-          <option value="NAME">Sort: Title / Section (A-Z)</option>
-          <option value="STUDENTS">Sort: Most Students</option>
-          <option value="AVG_DESC">Sort: Highest Class Average</option>
-          <option value="AVG_ASC">Sort: Lowest Class Average</option>
-        </select>
-      </div>
-    </div>
-    <div id="multi-class-cards" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:0.75rem;"></div>
-  `;
-  gbContainer.parentElement?.insertBefore(hub, gbContainer);
-
-  // B. Scoreboard Summary Card right inside the Gradebook area
-  const scoreboard = document.createElement('div');
-  scoreboard.id = 'class-scoreboard-card';
-  scoreboard.style.cssText = 'margin:0.75rem 0 1rem 0; padding:0.9rem; border:1px solid var(--border); border-radius:8px; background:var(--bg);';
-  const toolsBar = document.getElementById('instructor-tools-bar');
-  if (toolsBar) {
-    gbContainer.insertBefore(scoreboard, toolsBar);
-  } else {
-    gbContainer.prepend(scoreboard);
-  }
-
-  // C. Add Remove from Class button next to Add to Classroom
-  const enrollBtn = document.getElementById('gb-enroll-student-btn');
-  if (enrollBtn && !document.getElementById('gb-unenroll-student-btn')) {
-    const removeBtn = document.createElement('button');
-    removeBtn.type = 'button';
-    removeBtn.id = 'gb-unenroll-student-btn';
-    removeBtn.className = 'btn btn-danger btn-sm';
-    removeBtn.textContent = 'Remove from Class';
-    enrollBtn.insertAdjacentElement('afterend', removeBtn);
-
-    removeBtn.addEventListener('click', async () => {
-      const classroomId = classSelect.value;
-      const userId = document.getElementById('gb-enroll-student-select')?.value;
-      if (!classroomId) return showToast('Select a classroom first.');
-      if (!userId) return showToast('Select a student to remove.');
-      try {
-        const res = await api(`/admin/classes/${classroomId}/enroll/${userId}`, { method: 'DELETE' });
-        showToast(res.message || 'Student removed from classroom.');
-        classSelect.dispatchEvent(new Event('change'));
-        refreshMultiClassHub();
-      } catch (err) {
-        showToast(err.message);
-      }
-    });
-  }
-
-  let cachedOverview = [];
-
-  const renderClassCards = () => {
-    const cardsEl = document.getElementById('multi-class-cards');
-    if (!cardsEl) return;
-    const q = (document.getElementById('multi-class-search')?.value || '').trim().toLowerCase();
-    const sortBy = document.getElementById('multi-class-sort')?.value || 'NEWEST';
-    const activeId = String(classSelect.value || '');
-
-    let list = cachedOverview.filter((c) => {
-      if (!q) return true;
-      return `${c.title} ${c.section} ${c.joinCode}`.toLowerCase().includes(q);
-    });
-
-    if (sortBy === 'NAME') {
-      list.sort((a, b) => `${a.title} ${a.section}`.localeCompare(`${b.title} ${b.section}`));
-    } else if (sortBy === 'STUDENTS') {
-      list.sort((a, b) => b.enrolledCount - a.enrolledCount);
-    } else if (sortBy === 'AVG_DESC') {
-      list.sort((a, b) => (b.classAverage ?? -1) - (a.classAverage ?? -1));
-    } else if (sortBy === 'AVG_ASC') {
-      list.sort((a, b) => (a.classAverage ?? 999) - (b.classAverage ?? 999));
-    }
-
-    if (list.length === 0) {
-      cardsEl.innerHTML = '<p class="muted" style="margin:0;">No classrooms match your filter.</p>';
-      return;
-    }
-
-    cardsEl.innerHTML = list
-      .map((c) => {
-        const isSelected = String(c.classroomId) === activeId;
-        const avgText = c.classAverage !== null ? `${c.classAverage}%` : 'No Grades Yet';
-        return `
-          <div class="list-item" data-switch-class="${c.classroomId}" style="cursor:pointer; flex-direction:column; align-items:flex-start; gap:0.4rem; border:${isSelected ? '2px solid var(--primary)' : '1px solid var(--border)'};">
-            <div style="display:flex; justify-content:space-between; width:100%; align-items:center; gap:0.4rem;">
-              <strong>${c.title}</strong>
-              <span class="pill">${c.section}</span>
-            </div>
-            <div style="display:flex; flex-wrap:wrap; gap:0.4rem; font-size:0.82rem;">
-              <span class="pill pill-purple">Avg: ${avgText}</span>
-              <span class="pill">${c.enrolledCount} Students</span>
-              <span class="pill">Code: <code>${c.joinCode}</code></span>
-            </div>
-            <div style="display:flex; justify-content:space-between; width:100%; align-items:center; margin-top:0.2rem;">
-              <small class="muted">Weights: ${c.missionWeight}% Missions / ${c.quizWeight}% Quizzes</small>
-              <button type="button" class="btn btn-secondary btn-sm" data-copy-code="${c.joinCode}">Copy Code</button>
-            </div>
-          </div>
-        `;
-      })
-      .join('');
-
-    cardsEl.querySelectorAll('[data-copy-code]').forEach((btn) => {
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        const code = btn.getAttribute('data-copy-code');
-        navigator.clipboard?.writeText(code);
-        showToast(`Copied join code ${code}`);
-      });
-    });
-
-    cardsEl.querySelectorAll('[data-switch-class]').forEach((card) => {
-      card.addEventListener('click', () => {
-        const id = card.getAttribute('data-switch-class');
-        if (classSelect.value !== id) {
-          classSelect.value = id;
-          classSelect.dispatchEvent(new Event('change'));
-        }
-        renderClassCards();
-      });
-    });
-  };
-
-  const renderScoreboardForSelectedClass = async () => {
-    const classroomId = classSelect.value;
-    if (!classroomId) {
-      scoreboard.innerHTML = '<p class="muted" style="margin:0;">Select or create a classroom to view its scoreboard.</p>';
-      return;
-    }
-    try {
-      const [gb, allUsers] = await Promise.all([
-        api(`/admin/classes/${classroomId}/gradebook`),
-        api('/admin/users').catch(() => []),
-      ]);
-      const students = gb.students || gb.rows || [];
-      const enrolledIds = new Set(students.map((s) => Number(s.userId ?? s.user_id)));
-
-      // Mark enrolled students in the roster dropdown
-      const enrollSel = document.getElementById('gb-enroll-student-select');
-      if (enrollSel && Array.isArray(allUsers)) {
-        const activeStudents = allUsers.filter((u) => u.role === 'STUDENT' && u.isActive !== false && u.is_active !== false);
-        enrollSel.innerHTML =
-          '<option value="">Select student to enroll or remove...</option>' +
-          activeStudents
-            .map((s) => {
-              const uid = Number(s.userId ?? s.user_id);
-              const tag = enrolledIds.has(uid) ? ' [Enrolled]' : '';
-              return `<option value="${uid}">${s.name} (@${s.username})${tag}</option>`;
-            })
-            .join('');
-      }
-
-      const graded = students.filter((s) => s.overallGrade !== null && s.overallGrade !== undefined);
-      const avg =
-        graded.length > 0
-          ? (graded.reduce((sum, s) => sum + Number(s.overallGrade), 0) / graded.length).toFixed(1) + '%'
-          : 'No Grades Yet';
-      const excCount = graded.filter((s) => Number(s.overallGrade) >= 90).length;
-      const passCount = graded.filter((s) => Number(s.overallGrade) >= 75 && Number(s.overallGrade) < 90).length;
-      const riskCount = graded.filter((s) => Number(s.overallGrade) < 75).length;
-      const top3 = graded.slice(0, 3);
-
-      const podiumHtml =
-        top3.length === 0
-          ? '<span class="muted">No graded submissions yet in this section.</span>'
-          : top3
-              .map(
-                (s, i) =>
-                  `<span class="pill ${i === 0 ? 'pill-purple' : ''}" style="margin-right:0.4rem;">#${i + 1} ${s.name}: <strong>${s.overallGrade}%</strong> (${s.standingLabel || 'Ranked'})</span>`
-              )
-              .join('');
-
-      scoreboard.innerHTML = `
-        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); gap:0.75rem; margin-bottom:0.75rem;">
-          <div class="list-item" style="flex-direction:column; align-items:flex-start;">
-            <small class="muted">Class Average</small>
-            <strong style="font-size:1.15rem;">${avg}</strong>
-          </div>
-          <div class="list-item" style="flex-direction:column; align-items:flex-start;">
-            <small class="muted">Enrolled Roster</small>
-            <strong style="font-size:1.15rem;">${students.length} Students (${graded.length} Graded)</strong>
-          </div>
-          <div class="list-item" style="flex-direction:column; align-items:flex-start;">
-            <small class="muted">Standing Breakdown</small>
-            <span style="font-size:0.88rem;"><strong>${excCount}</strong> Excellent · <strong>${passCount}</strong> Passing · <strong>${riskCount}</strong> Needs Attention</span>
-          </div>
-          <div class="list-item" style="flex-direction:column; align-items:flex-start;">
-            <small class="muted">Assigned Work</small>
-            <span style="font-size:0.88rem;"><strong>${(gb.games || []).length}</strong> Missions · <strong>${(gb.quizzes || []).length}</strong> Quizzes</span>
-          </div>
-        </div>
-        <div style="display:flex; align-items:center; flex-wrap:wrap; gap:0.4rem;">
-          <strong style="font-size:0.9rem; margin-right:0.35rem;">Class Scoreboard Top 3:</strong>
-          ${podiumHtml}
-        </div>
-      `;
-    } catch (_) {}
-  };
-
-  const refreshMultiClassHub = async () => {
-    try {
-      cachedOverview = await api('/admin/classes/overview');
-      renderClassCards();
-      await renderScoreboardForSelectedClass();
-    } catch (_) {}
-  };
-
-  document.getElementById('multi-class-search')?.addEventListener('input', renderClassCards);
-  document.getElementById('multi-class-sort')?.addEventListener('change', renderClassCards);
-  classSelect.addEventListener('change', () => {
-    renderClassCards();
-    renderScoreboardForSelectedClass();
-  });
-
-  if (enrollBtn) {
-    enrollBtn.addEventListener('click', () => setTimeout(refreshMultiClassHub, 400));
-  }
-
-  // D. Filter Submissions & Quiz Attempts by Classroom in Submissions & Users tab
-  const subList = document.getElementById('admin-game-submissions');
-  const attemptList = document.getElementById('admin-quiz-attempts');
-  if ((subList || attemptList) && !document.getElementById('admin-submission-class-filter')) {
-    const targetParent = (subList || attemptList).parentElement;
-    const filterWrap = document.createElement('div');
-    filterWrap.className = 'inline-controls';
-    filterWrap.style.cssText = 'margin-bottom:0.75rem; gap:0.5rem;';
-    filterWrap.innerHTML = `
-      <label for="admin-submission-class-filter" class="muted" style="font-size:0.88rem;">Filter Reviews by Section:</label>
-      <select id="admin-submission-class-filter" style="min-width:220px;">
-        <option value="ALL">All Classrooms & Practice Mode</option>
-      </select>
-    `;
-    targetParent?.insertBefore(filterWrap, subList || attemptList);
-
-    const populateReviewFilter = async () => {
-      try {
-        const classes = await api('/admin/classes/overview');
-        const sel = document.getElementById('admin-submission-class-filter');
-        if (!sel || !Array.isArray(classes)) return;
-        sel.innerHTML =
-          '<option value="ALL">All Classrooms & Practice Mode</option>' +
-          classes.map((c) => `<option value="${c.title.toLowerCase()}">${c.title} (${c.section})</option>`).join('');
-      } catch (_) {}
-    };
-    populateReviewFilter();
-
-    document.getElementById('admin-submission-class-filter')?.addEventListener('change', (e) => {
-      const val = e.target.value;
-      [subList, attemptList].forEach((container) => {
-        if (!container) return;
-        Array.from(container.children).forEach((card) => {
-          if (val === 'ALL') {
-            card.style.display = '';
-          } else {
-            card.style.display = card.textContent.toLowerCase().includes(val) ? '' : 'none';
-          }
-        });
-      });
-    });
-  }
-
-  refreshMultiClassHub();
-}
-
-document.addEventListener('DOMContentLoaded', () => {
-  setTimeout(initMultiClassAndScoreboard, 650);
-});
-
-
-// Bulk Multi-Student Enrollment Drawer (works alongside single-student dropdown & Class Code self-join)
-function initBulkEnrollDrawer() {
-  if (document.getElementById('gb-bulk-enroll-toggle')) return;
-
-  const toolsBar = document.getElementById('instructor-tools-bar');
-  const classSelect = document.getElementById('admin-gradebook-class') || document.getElementById('gradebook-class-select');
-  if (!toolsBar || !classSelect) return;
-
-  const toggleBtn = document.createElement('button');
-  toggleBtn.type = 'button';
-  toggleBtn.id = 'gb-bulk-enroll-toggle';
-  toggleBtn.className = 'btn btn-secondary btn-sm';
-  toggleBtn.textContent = 'Bulk Enroll...';
-  toolsBar.appendChild(toggleBtn);
-
-  const drawer = document.createElement('div');
-  drawer.id = 'gb-bulk-enroll-drawer';
-  drawer.style.cssText =
-    'display:none; margin:0.5rem 0 1rem 0; padding:0.9rem; border:1px solid var(--border); border-radius:8px; background:var(--surface-alt);';
-  drawer.innerHTML = `
-    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem; margin-bottom:0.65rem;">
-      <strong>Select Multiple Students to Enroll</strong>
-      <div class="inline-controls" style="gap:0.4rem; flex-wrap:wrap;">
-        <input type="text" id="bulk-enroll-search" placeholder="Filter students..." style="min-width:190px;" />
-        <button type="button" id="bulk-select-all-btn" class="btn btn-secondary btn-sm">Select All Unenrolled</button>
-        <button type="button" id="bulk-clear-btn" class="btn btn-secondary btn-sm">Clear</button>
-      </div>
-    </div>
-    <div id="bulk-enroll-list" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:0.45rem; max-height:220px; overflow-y:auto; padding:0.25rem 0;"></div>
-    <div style="display:flex; justify-content:flex-end; gap:0.5rem; margin-top:0.75rem;">
-      <button type="button" id="bulk-cancel-btn" class="btn btn-secondary btn-sm">Close</button>
-      <button type="button" id="bulk-submit-btn" class="btn btn-primary btn-sm">Enroll Selected Students</button>
-    </div>
-  `;
-  toolsBar.insertAdjacentElement('afterend', drawer);
-
-  const renderChecklist = async () => {
-    const classroomId = classSelect.value;
-    const listEl = document.getElementById('bulk-enroll-list');
-    if (!listEl) return;
-    if (!classroomId) {
-      listEl.innerHTML = '<p class="muted">Select a classroom first.</p>';
-      return;
-    }
-
-    try {
-      const [users, gb] = await Promise.all([
-        api('/admin/users'),
-        api(`/admin/classes/${classroomId}/gradebook`),
-      ]);
-      const enrolledIds = new Set((gb.students || gb.rows || []).map((s) => Number(s.userId ?? s.user_id)));
-      const students = (Array.isArray(users) ? users : []).filter(
-        (u) => u.role === 'STUDENT' && u.isActive !== false && u.is_active !== false
-      );
-
-      if (students.length === 0) {
-        listEl.innerHTML = '<p class="muted">No student accounts registered yet.</p>';
-        return;
-      }
-
-      listEl.innerHTML = students
-        .map((s) => {
-          const uid = Number(s.userId ?? s.user_id);
-          const already = enrolledIds.has(uid);
-          return `
-            <label class="list-item" data-student-label="${(s.name + ' ' + s.username).toLowerCase()}" style="cursor:${already ? 'default' : 'pointer'}; gap:0.5rem; justify-content:flex-start; opacity:${already ? '0.65' : '1'};">
-              <input type="checkbox" class="bulk-student-cb" value="${uid}" ${already ? 'checked disabled' : ''} />
-              <span><strong>${s.name}</strong> <small class="muted">(@${s.username})</small>${already ? ' <span class="pill">Enrolled</span>' : ''}</span>
-            </label>
-          `;
-        })
-        .join('');
-    } catch (err) {
-      listEl.innerHTML = `<p class="muted">${err.message}</p>`;
-    }
-  };
-
-  toggleBtn.addEventListener('click', () => {
-    const opening = drawer.style.display === 'none';
-    drawer.style.display = opening ? 'block' : 'none';
-    if (opening) renderChecklist();
-  });
-
-  document.getElementById('bulk-cancel-btn')?.addEventListener('click', () => {
-    drawer.style.display = 'none';
-  });
-
-  document.getElementById('bulk-enroll-search')?.addEventListener('input', (e) => {
-    const q = e.target.value.trim().toLowerCase();
-    drawer.querySelectorAll('[data-student-label]').forEach((lbl) => {
-      lbl.style.display = !q || lbl.getAttribute('data-student-label').includes(q) ? '' : 'none';
-    });
-  });
-
-  document.getElementById('bulk-select-all-btn')?.addEventListener('click', () => {
-    drawer.querySelectorAll('.bulk-student-cb:not(:disabled)').forEach((cb) => {
-      if (cb.closest('label')?.style.display !== 'none') cb.checked = true;
-    });
-  });
-
-  document.getElementById('bulk-clear-btn')?.addEventListener('click', () => {
-    drawer.querySelectorAll('.bulk-student-cb:not(:disabled)').forEach((cb) => {
-      cb.checked = false;
-    });
-  });
-
-  document.getElementById('bulk-submit-btn')?.addEventListener('click', async () => {
-    const classroomId = classSelect.value;
-    if (!classroomId) return showToast('Select a classroom first.');
-    const selectedIds = Array.from(drawer.querySelectorAll('.bulk-student-cb:checked:not(:disabled)')).map((cb) =>
-      Number(cb.value)
-    );
-    if (selectedIds.length === 0) return showToast('Check at least one unenrolled student.');
-
-    try {
-      const res = await api(`/admin/classes/${classroomId}/enroll`, {
-        method: 'POST',
-        body: JSON.stringify({ userIds: selectedIds }),
-      });
-      showToast(res.message || 'Students enrolled.');
-      drawer.style.display = 'none';
-      classSelect.dispatchEvent(new Event('change'));
-    } catch (err) {
-      showToast(err.message);
-    }
-  });
-
-  classSelect.addEventListener('change', () => {
-    if (drawer.style.display !== 'none') renderChecklist();
-  });
-}
-
-document.addEventListener('DOMContentLoaded', () => {
-  setTimeout(initBulkEnrollDrawer, 800);
-});
-
-// Role-Separated Workspaces (Instructor vs. System Admin)
-(function setupRoleWorkspaces() {
-  let activeRoleKey = null;
+// Unified Instructor & System Admin Workspaces, Scoreboard, Search, Filters & Enrollment (Exact HTML IDs)
+(function initUnifiedRoleWorkspaces() {
+  let activeUserKey = null;
 
   const syncRegRoleFields = () => {
     const roleSel = document.getElementById('reg-role');
@@ -2459,31 +1917,32 @@ document.addEventListener('DOMContentLoaded', () => {
     if (e.target && e.target.id === 'reg-role') syncRegRoleFields();
   });
 
-  // Find the nearest non-tab card container around a form or list
-  const findCardBox = (elId) => {
+  // Find the nearest card wrapper around an element without grabbing an outer section#tab-*
+  const getCardContainer = (elId) => {
     const el = document.getElementById(elId);
     if (!el) return null;
     let cur = el.parentElement;
     while (cur && cur !== document.body) {
+      if (cur.id && cur.id.startsWith('tab-')) break;
       if (
-        cur.classList.contains('panel') &&
-        !cur.classList.contains('tab-panel') &&
-        !cur.classList.contains('two-col')
+        (cur.classList.contains('panel') || cur.classList.contains('card')) &&
+        !cur.classList.contains('two-col') &&
+        !cur.classList.contains('grid')
       ) {
         return cur;
       }
       cur = cur.parentElement;
     }
-    return el.parentElement;
+    return el.parentElement && !(el.parentElement.id || '').startsWith('tab-') ? el.parentElement : el;
   };
 
   const makeFormCollapsible = (formId, buttonLabel) => {
     const form = document.getElementById(formId);
-    const card = findCardBox(formId);
+    const card = getCardContainer(formId);
     if (!form || !card || card.dataset.collapsibleReady) return;
     card.dataset.collapsibleReady = '1';
 
-    const header = card.querySelector('h3, h4');
+    const header = card.querySelector('h2, h3, h4');
     const bodyNodes = Array.from(card.children).filter((ch) => ch !== header);
     const bodyWrap = document.createElement('div');
     bodyWrap.style.display = 'none';
@@ -2500,95 +1959,545 @@ document.addEventListener('DOMContentLoaded', () => {
       header.style.display = 'flex';
       header.style.justifyContent = 'space-between';
       header.style.alignItems = 'center';
+      header.style.gap = '0.5rem';
       header.appendChild(toggle);
     } else {
       card.prepend(toggle);
     }
 
     toggle.addEventListener('click', () => {
-      const open = bodyWrap.style.display === 'none';
-      bodyWrap.style.display = open ? 'block' : 'none';
-      toggle.textContent = open ? 'Hide Form' : buttonLabel;
+      const opening = bodyWrap.style.display === 'none';
+      bodyWrap.style.display = opening ? 'block' : 'none';
+      toggle.textContent = opening ? 'Hide Form' : buttonLabel;
     });
   };
 
-  const resetAllPanelsAndNav = () => {
-    const oldSubnav = document.getElementById('role-workspace-subnav');
-    if (oldSubnav) oldSubnav.remove();
+  const initGradebookEnhancements = () => {
+    const tbody = document.getElementById('gradebook-tbody');
+    const classSelect = document.getElementById('gradebook-class-select');
+    const gbCard = getCardContainer('gradebook-tbody');
+    if (!tbody || !classSelect || !gbCard || document.getElementById('instructor-tools-bar')) return;
 
-    document.querySelectorAll('.nav-btn[data-tab]').forEach((btn) => {
-      btn.style.display = '';
+    // 1. Multi-Class Teaching Hub above the Gradebook card
+    const hub = document.createElement('div');
+    hub.id = 'multi-class-hub';
+    hub.className = 'panel';
+    hub.style.cssText = 'margin-bottom:1rem; padding:1rem; background:var(--surface-alt);';
+    hub.innerHTML = `
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem; margin-bottom:0.75rem;">
+        <div>
+          <strong>Teaching Sections Overview</strong>
+          <span class="muted" style="margin-left:0.5rem; font-size:0.85rem;">Click a class card to open its scoreboard and gradebook</span>
+        </div>
+        <div class="inline-controls" style="gap:0.5rem; flex-wrap:wrap;">
+          <input type="text" id="multi-class-search" placeholder="Filter classes by name, section, or code..." style="min-width:220px;" />
+          <select id="multi-class-sort">
+            <option value="NEWEST">Sort: Newest First</option>
+            <option value="NAME">Sort: Title / Section (A-Z)</option>
+            <option value="STUDENTS">Sort: Most Students</option>
+            <option value="AVG_DESC">Sort: Highest Class Average</option>
+            <option value="AVG_ASC">Sort: Lowest Class Average</option>
+          </select>
+        </div>
+      </div>
+      <div id="multi-class-cards" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(230px, 1fr)); gap:0.75rem;"></div>
+    `;
+    gbCard.parentElement?.insertBefore(hub, gbCard);
+
+    // 2. Class Scoreboard Card inside Gradebook card
+    const scoreboard = document.createElement('div');
+    scoreboard.id = 'class-scoreboard-card';
+    scoreboard.style.cssText = 'margin:0.75rem 0; padding:0.85rem; border:1px solid var(--border); border-radius:8px; background:var(--bg);';
+
+    // 3. Search, Standing Filter, Single & Bulk Student Enrollment Controls
+    const toolsBar = document.createElement('div');
+    toolsBar.id = 'instructor-tools-bar';
+    toolsBar.className = 'inline-controls';
+    toolsBar.style.cssText = 'margin:0.75rem 0; flex-wrap:wrap; gap:0.5rem;';
+    toolsBar.innerHTML = `
+      <input type="text" id="gb-student-search" placeholder="Search student by name or username..." style="min-width:210px;" />
+      <select id="gb-standing-filter">
+        <option value="ALL">All Class Standings</option>
+        <option value="EXCELLENT">Excellent (90%+)</option>
+        <option value="PASSING">Passing (75% - 89%)</option>
+        <option value="NEEDS_ATTENTION">Needs Attention (&lt; 75%)</option>
+        <option value="NO_GRADES">No Grades Yet</option>
+      </select>
+      <select id="gb-enroll-student-select" style="min-width:210px;">
+        <option value="">Select student to enroll or remove...</option>
+      </select>
+      <button type="button" id="gb-enroll-student-btn" class="btn btn-primary btn-sm">Add to Classroom</button>
+      <button type="button" id="gb-unenroll-student-btn" class="btn btn-danger btn-sm">Remove from Class</button>
+      <button type="button" id="gb-bulk-enroll-toggle" class="btn btn-secondary btn-sm">Bulk Enroll...</button>
+    `;
+
+    // 4. Bulk Enroll Drawer
+    const drawer = document.createElement('div');
+    drawer.id = 'gb-bulk-enroll-drawer';
+    drawer.style.cssText =
+      'display:none; margin:0.5rem 0 1rem 0; padding:0.9rem; border:1px solid var(--border); border-radius:8px; background:var(--surface-alt);';
+    drawer.innerHTML = `
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem; margin-bottom:0.65rem;">
+        <strong>Select Multiple Students to Enroll</strong>
+        <div class="inline-controls" style="gap:0.4rem; flex-wrap:wrap;">
+          <input type="text" id="bulk-enroll-search" placeholder="Filter students..." style="min-width:190px;" />
+          <button type="button" id="bulk-select-all-btn" class="btn btn-secondary btn-sm">Select All Unenrolled</button>
+          <button type="button" id="bulk-clear-btn" class="btn btn-secondary btn-sm">Clear</button>
+        </div>
+      </div>
+      <div id="bulk-enroll-list" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:0.45rem; max-height:220px; overflow-y:auto; padding:0.25rem 0;"></div>
+      <div style="display:flex; justify-content:flex-end; gap:0.5rem; margin-top:0.75rem;">
+        <button type="button" id="bulk-cancel-btn" class="btn btn-secondary btn-sm">Close</button>
+        <button type="button" id="bulk-submit-btn" class="btn btn-primary btn-sm">Enroll Selected Students</button>
+      </div>
+    `;
+
+    const tableEl = tbody.closest('table');
+    if (tableEl) {
+      tableEl.parentElement.insertBefore(scoreboard, tableEl);
+      tableEl.parentElement.insertBefore(toolsBar, tableEl);
+      tableEl.parentElement.insertBefore(drawer, tableEl);
+    } else {
+      gbCard.appendChild(scoreboard);
+      gbCard.appendChild(toolsBar);
+      gbCard.appendChild(drawer);
+    }
+
+    let cachedOverview = [];
+
+    const filterGradebookRows = () => {
+      const q = (document.getElementById('gb-student-search')?.value || '').trim().toLowerCase();
+      const cat = document.getElementById('gb-standing-filter')?.value || 'ALL';
+      tbody.querySelectorAll('tr').forEach((tr) => {
+        const text = tr.textContent.toLowerCase();
+        const matchesQuery = !q || text.includes(q);
+        const pctMatch = tr.textContent.match(/(\d+(?:\.\d+)?)%/g);
+        const lastPct = pctMatch ? parseFloat(pctMatch[pctMatch.length - 1]) : null;
+        let matchesCat = true;
+        if (cat === 'EXCELLENT') matchesCat = lastPct !== null && lastPct >= 90;
+        else if (cat === 'PASSING') matchesCat = lastPct !== null && lastPct >= 75 && lastPct < 90;
+        else if (cat === 'NEEDS_ATTENTION') matchesCat = lastPct !== null && lastPct < 75;
+        else if (cat === 'NO_GRADES') matchesCat = lastPct === null || text.includes('n/a') || text.includes('no grades');
+        tr.style.display = matchesQuery && matchesCat ? '' : 'none';
+      });
+    };
+
+    document.getElementById('gb-student-search')?.addEventListener('input', filterGradebookRows);
+    document.getElementById('gb-standing-filter')?.addEventListener('change', filterGradebookRows);
+
+    const renderClassCards = () => {
+      const cardsEl = document.getElementById('multi-class-cards');
+      if (!cardsEl) return;
+      const q = (document.getElementById('multi-class-search')?.value || '').trim().toLowerCase();
+      const sortBy = document.getElementById('multi-class-sort')?.value || 'NEWEST';
+      const activeId = String(classSelect.value || '');
+
+      let list = cachedOverview.filter((c) => !q || `${c.title} ${c.section} ${c.joinCode}`.toLowerCase().includes(q));
+      if (sortBy === 'NAME') list.sort((a, b) => `${a.title} ${a.section}`.localeCompare(`${b.title} ${b.section}`));
+      else if (sortBy === 'STUDENTS') list.sort((a, b) => b.enrolledCount - a.enrolledCount);
+      else if (sortBy === 'AVG_DESC') list.sort((a, b) => (b.classAverage ?? -1) - (a.classAverage ?? -1));
+      else if (sortBy === 'AVG_ASC') list.sort((a, b) => (a.classAverage ?? 999) - (b.classAverage ?? 999));
+
+      if (list.length === 0) {
+        cardsEl.innerHTML = '<p class="muted" style="margin:0;">No classrooms yet. Click <strong>+ New Classroom</strong> below to create one.</p>';
+        return;
+      }
+
+      cardsEl.innerHTML = list
+        .map((c) => {
+          const isSelected = String(c.classroomId) === activeId;
+          const avgText = c.classAverage !== null ? `${c.classAverage}%` : 'No Grades Yet';
+          return `
+            <div class="list-item" data-switch-class="${c.classroomId}" style="cursor:pointer; flex-direction:column; align-items:flex-start; gap:0.4rem; border:${isSelected ? '2px solid var(--primary)' : '1px solid var(--border)'};">
+              <div style="display:flex; justify-content:space-between; width:100%; align-items:center; gap:0.4rem;">
+                <strong>${c.title}</strong>
+                <span class="pill">${c.section}</span>
+              </div>
+              <div style="display:flex; flex-wrap:wrap; gap:0.4rem; font-size:0.82rem;">
+                <span class="pill pill-purple">Avg: ${avgText}</span>
+                <span class="pill">${c.enrolledCount} Students</span>
+                <span class="pill">Code: <code>${c.joinCode}</code></span>
+              </div>
+              <div style="display:flex; justify-content:space-between; width:100%; align-items:center; margin-top:0.2rem;">
+                <small class="muted">${c.missionWeight}% Missions / ${c.quizWeight}% Quizzes</small>
+                <button type="button" class="btn btn-secondary btn-sm" data-copy-code="${c.joinCode}">Copy Code</button>
+              </div>
+            </div>
+          `;
+        })
+        .join('');
+
+      cardsEl.querySelectorAll('[data-copy-code]').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const code = btn.getAttribute('data-copy-code');
+          navigator.clipboard?.writeText(code);
+          showToast(`Copied join code ${code}`);
+        });
+      });
+
+      cardsEl.querySelectorAll('[data-switch-class]').forEach((card) => {
+        card.addEventListener('click', () => {
+          const id = card.getAttribute('data-switch-class');
+          if (classSelect.value !== id) {
+            classSelect.value = id;
+            classSelect.dispatchEvent(new Event('change'));
+          }
+          renderClassCards();
+        });
+      });
+    };
+
+    const renderScoreboardAndRoster = async () => {
+      const classroomId = classSelect.value;
+      if (!classroomId) {
+        scoreboard.innerHTML = '<p class="muted" style="margin:0;">Create or select a classroom to view its scoreboard and roster.</p>';
+        return;
+      }
+      try {
+        const [gb, allUsers] = await Promise.all([
+          api(`/admin/classes/${classroomId}/gradebook`),
+          api('/admin/users').catch(() => []),
+        ]);
+        const students = gb.students || gb.rows || [];
+        const enrolledIds = new Set(students.map((s) => Number(s.userId ?? s.user_id)));
+
+        const enrollSel = document.getElementById('gb-enroll-student-select');
+        if (enrollSel && Array.isArray(allUsers)) {
+          const activeStudents = allUsers.filter((u) => u.role === 'STUDENT' && u.isActive !== false && u.is_active !== false);
+          enrollSel.innerHTML =
+            '<option value="">Select student to enroll or remove...</option>' +
+            activeStudents
+              .map((s) => {
+                const uid = Number(s.userId ?? s.user_id);
+                const tag = enrolledIds.has(uid) ? ' [Enrolled]' : '';
+                return `<option value="${uid}">${s.name} (@${s.username})${tag}</option>`;
+              })
+              .join('');
+        }
+
+        const graded = students.filter((s) => s.overallGrade !== null && s.overallGrade !== undefined);
+        const avg =
+          graded.length > 0
+            ? (graded.reduce((sum, s) => sum + Number(s.overallGrade), 0) / graded.length).toFixed(1) + '%'
+            : 'No Grades Yet';
+        const excCount = graded.filter((s) => Number(s.overallGrade) >= 90).length;
+        const passCount = graded.filter((s) => Number(s.overallGrade) >= 75 && Number(s.overallGrade) < 90).length;
+        const riskCount = graded.filter((s) => Number(s.overallGrade) < 75).length;
+        const top3 = graded.slice(0, 3);
+
+        const podiumHtml =
+          top3.length === 0
+            ? '<span class="muted">No graded submissions yet in this section.</span>'
+            : top3
+                .map(
+                  (s, i) =>
+                    `<span class="pill ${i === 0 ? 'pill-purple' : ''}" style="margin-right:0.4rem;">#${i + 1} ${s.name}: <strong>${s.overallGrade}%</strong> (${s.standingLabel || 'Ranked'})</span>`
+                )
+                .join('');
+
+        scoreboard.innerHTML = `
+          <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); gap:0.75rem; margin-bottom:0.75rem;">
+            <div class="list-item" style="flex-direction:column; align-items:flex-start;">
+              <small class="muted">Class Average</small>
+              <strong style="font-size:1.15rem;">${avg}</strong>
+            </div>
+            <div class="list-item" style="flex-direction:column; align-items:flex-start;">
+              <small class="muted">Enrolled Roster</small>
+              <strong style="font-size:1.15rem;">${students.length} Students (${graded.length} Graded)</strong>
+            </div>
+            <div class="list-item" style="flex-direction:column; align-items:flex-start;">
+              <small class="muted">Standing Breakdown</small>
+              <span style="font-size:0.88rem;"><strong>${excCount}</strong> Excellent · <strong>${passCount}</strong> Passing · <strong>${riskCount}</strong> Needs Attention</span>
+            </div>
+            <div class="list-item" style="flex-direction:column; align-items:flex-start;">
+              <small class="muted">Assigned Work</small>
+              <span style="font-size:0.88rem;"><strong>${(gb.games || []).length}</strong> Missions · <strong>${(gb.quizzes || []).length}</strong> Quizzes</span>
+            </div>
+          </div>
+          <div style="display:flex; align-items:center; flex-wrap:wrap; gap:0.4rem;">
+            <strong style="font-size:0.9rem; margin-right:0.35rem;">Class Scoreboard Top 3:</strong>
+            ${podiumHtml}
+          </div>
+        `;
+      } catch (_) {}
+    };
+
+    const refreshHub = async () => {
+      try {
+        cachedOverview = await api('/admin/classes/overview');
+        renderClassCards();
+        await renderScoreboardAndRoster();
+      } catch (_) {}
+    };
+
+    document.getElementById('multi-class-search')?.addEventListener('input', renderClassCards);
+    document.getElementById('multi-class-sort')?.addEventListener('change', renderClassCards);
+    classSelect.addEventListener('change', () => {
+      renderClassCards();
+      renderScoreboardAndRoster();
     });
 
-    // Clear inline display overrides so normal Student tabs work cleanly after logout/login
-    document.querySelectorAll('.tab-panel, .panel').forEach((el) => {
-      el.style.display = '';
+    document.getElementById('gb-enroll-student-btn')?.addEventListener('click', async () => {
+      const classroomId = classSelect.value;
+      const userId = document.getElementById('gb-enroll-student-select')?.value;
+      if (!classroomId) return showToast('Select a classroom first.');
+      if (!userId) return showToast('Select a student to enroll.');
+      try {
+        const res = await api(`/admin/classes/${classroomId}/enroll`, {
+          method: 'POST',
+          body: JSON.stringify({ userId: Number(userId) }),
+        });
+        showToast(res.message || 'Student enrolled.');
+        classSelect.dispatchEvent(new Event('change'));
+        refreshHub();
+      } catch (err) {
+        showToast(err.message);
+      }
     });
+
+    document.getElementById('gb-unenroll-student-btn')?.addEventListener('click', async () => {
+      const classroomId = classSelect.value;
+      const userId = document.getElementById('gb-enroll-student-select')?.value;
+      if (!classroomId) return showToast('Select a classroom first.');
+      if (!userId) return showToast('Select a student to remove.');
+      try {
+        const res = await api(`/admin/classes/${classroomId}/enroll/${userId}`, { method: 'DELETE' });
+        showToast(res.message || 'Student removed.');
+        classSelect.dispatchEvent(new Event('change'));
+        refreshHub();
+      } catch (err) {
+        showToast(err.message);
+      }
+    });
+
+    // Bulk Enroll handlers
+    const renderBulkChecklist = async () => {
+      const classroomId = classSelect.value;
+      const listEl = document.getElementById('bulk-enroll-list');
+      if (!listEl) return;
+      if (!classroomId) {
+        listEl.innerHTML = '<p class="muted">Select a classroom first.</p>';
+        return;
+      }
+      try {
+        const [users, gb] = await Promise.all([api('/admin/users'), api(`/admin/classes/${classroomId}/gradebook`)]);
+        const enrolledIds = new Set((gb.students || gb.rows || []).map((s) => Number(s.userId ?? s.user_id)));
+        const students = (Array.isArray(users) ? users : []).filter(
+          (u) => u.role === 'STUDENT' && u.isActive !== false && u.is_active !== false
+        );
+        if (students.length === 0) {
+          listEl.innerHTML = '<p class="muted">No student accounts registered yet.</p>';
+          return;
+        }
+        listEl.innerHTML = students
+          .map((s) => {
+            const uid = Number(s.userId ?? s.user_id);
+            const already = enrolledIds.has(uid);
+            return `
+              <label class="list-item" data-student-label="${(s.name + ' ' + s.username).toLowerCase()}" style="cursor:${already ? 'default' : 'pointer'}; gap:0.5rem; justify-content:flex-start; opacity:${already ? '0.65' : '1'};">
+                <input type="checkbox" class="bulk-student-cb" value="${uid}" ${already ? 'checked disabled' : ''} />
+                <span><strong>${s.name}</strong> <small class="muted">(@${s.username})</small>${already ? ' <span class="pill">Enrolled</span>' : ''}</span>
+              </label>
+            `;
+          })
+          .join('');
+      } catch (err) {
+        listEl.innerHTML = `<p class="muted">${err.message}</p>`;
+      }
+    };
+
+    document.getElementById('gb-bulk-enroll-toggle')?.addEventListener('click', () => {
+      const opening = drawer.style.display === 'none';
+      drawer.style.display = opening ? 'block' : 'none';
+      if (opening) renderBulkChecklist();
+    });
+    document.getElementById('bulk-cancel-btn')?.addEventListener('click', () => { drawer.style.display = 'none'; });
+    document.getElementById('bulk-enroll-search')?.addEventListener('input', (e) => {
+      const q = e.target.value.trim().toLowerCase();
+      drawer.querySelectorAll('[data-student-label]').forEach((lbl) => {
+        lbl.style.display = !q || lbl.getAttribute('data-student-label').includes(q) ? '' : 'none';
+      });
+    });
+    document.getElementById('bulk-select-all-btn')?.addEventListener('click', () => {
+      drawer.querySelectorAll('.bulk-student-cb:not(:disabled)').forEach((cb) => {
+        if (cb.closest('label')?.style.display !== 'none') cb.checked = true;
+      });
+    });
+    document.getElementById('bulk-clear-btn')?.addEventListener('click', () => {
+      drawer.querySelectorAll('.bulk-student-cb:not(:disabled)').forEach((cb) => { cb.checked = false; });
+    });
+    document.getElementById('bulk-submit-btn')?.addEventListener('click', async () => {
+      const classroomId = classSelect.value;
+      const selectedIds = Array.from(drawer.querySelectorAll('.bulk-student-cb:checked:not(:disabled)')).map((cb) => Number(cb.value));
+      if (!classroomId) return showToast('Select a classroom first.');
+      if (selectedIds.length === 0) return showToast('Check at least one unenrolled student.');
+      try {
+        const res = await api(`/admin/classes/${classroomId}/enroll`, {
+          method: 'POST',
+          body: JSON.stringify({ userIds: selectedIds }),
+        });
+        showToast(res.message || 'Students enrolled.');
+        drawer.style.display = 'none';
+        classSelect.dispatchEvent(new Event('change'));
+        refreshHub();
+      } catch (err) {
+        showToast(err.message);
+      }
+    });
+
+    // Refresh hub automatically after creating a new classroom
+    document.getElementById('admin-class-form')?.addEventListener('submit', () => {
+      setTimeout(refreshHub, 500);
+    });
+
+    refreshHub();
   };
 
-  const triggerAdminRefresh = () => {
-    // Click any hidden admin nav tab once or invoke loader so data populates immediately
-    const adminNavBtn = Array.from(document.querySelectorAll('.nav-btn[data-tab]')).find((b) =>
-      (b.getAttribute('data-tab') || '').toLowerCase().includes('admin')
-    );
-    if (adminNavBtn) adminNavBtn.click();
-    
+  const initUserSearchAndSubmissionFilter = () => {
+    const usersList = document.getElementById('admin-users-list');
+    if (usersList && !document.getElementById('admin-user-search')) {
+      const uBar = document.createElement('div');
+      uBar.className = 'inline-controls';
+      uBar.style.cssText = 'margin-bottom:0.75rem; gap:0.5rem; flex-wrap:wrap;';
+      uBar.innerHTML = `
+        <input type="text" id="admin-user-search" placeholder="Search users by name or username..." style="min-width:220px;" />
+        <select id="admin-user-role-filter">
+          <option value="ALL">All Roles</option>
+          <option value="STUDENT">Students Only</option>
+          <option value="INSTRUCTOR">Instructors Only</option>
+          <option value="ADMIN">System Admins Only</option>
+        </select>
+      `;
+      usersList.parentElement?.insertBefore(uBar, usersList);
+
+      const filterUsers = () => {
+        const q = (document.getElementById('admin-user-search')?.value || '').trim().toLowerCase();
+        const role = document.getElementById('admin-user-role-filter')?.value || 'ALL';
+        Array.from(usersList.children).forEach((item) => {
+          const text = item.textContent.toLowerCase();
+          const matchText = !q || text.includes(q);
+          const matchRole =
+            role === 'ALL' ||
+            (role === 'STUDENT' && text.includes('student')) ||
+            (role === 'INSTRUCTOR' && text.includes('instructor')) ||
+            (role === 'ADMIN' && text.includes('admin'));
+          item.style.display = matchText && matchRole ? '' : 'none';
+        });
+      };
+
+      document.getElementById('admin-user-search')?.addEventListener('input', filterUsers);
+      document.getElementById('admin-user-role-filter')?.addEventListener('change', filterUsers);
+    }
+
+    const subList = document.getElementById('admin-gamesubs-list');
+    const attList = document.getElementById('admin-attempts-list');
+    if ((subList || attList) && !document.getElementById('admin-submission-class-filter')) {
+      const targetParent = (subList || attList).parentElement;
+      const filterWrap = document.createElement('div');
+      filterWrap.className = 'inline-controls';
+      filterWrap.style.cssText = 'margin-bottom:0.75rem; gap:0.5rem; flex-wrap:wrap;';
+      filterWrap.innerHTML = `
+        <label for="admin-submission-class-filter" class="muted" style="font-size:0.88rem;">Filter Reviews by Section:</label>
+        <select id="admin-submission-class-filter" style="min-width:220px;">
+          <option value="ALL">All Classrooms & Practice Mode</option>
+        </select>
+      `;
+      targetParent?.insertBefore(filterWrap, subList || attList);
+
+      api('/admin/classes/overview')
+        .then((classes) => {
+          const sel = document.getElementById('admin-submission-class-filter');
+          if (!sel || !Array.isArray(classes)) return;
+          sel.innerHTML =
+            '<option value="ALL">All Classrooms & Practice Mode</option>' +
+            classes.map((c) => `<option value="${c.title.toLowerCase()}">${c.title} (${c.section})</option>`).join('');
+        })
+        .catch(() => {});
+
+      document.getElementById('admin-submission-class-filter')?.addEventListener('change', (e) => {
+        const val = e.target.value;
+        [subList, attList].forEach((container) => {
+          if (!container) return;
+          Array.from(container.children).forEach((card) => {
+            card.style.display = val === 'ALL' || card.textContent.toLowerCase().includes(val) ? '' : 'none';
+          });
+        });
+      });
+    }
   };
 
-  const applyWorkspaceForCurrentUser = () => {
+  const resetRoleWorkspace = () => {
+    document.getElementById('role-workspace-subnav')?.remove();
+    document.querySelectorAll('.nav-btn[data-tab]').forEach((btn) => { btn.style.display = ''; });
+    document.querySelectorAll('section[id^="tab-"], .panel, .card').forEach((el) => { el.style.display = ''; });
+  };
+
+  const applyWorkspace = () => {
     syncRegRoleFields();
     const user = typeof state !== 'undefined' ? state?.user : null;
 
     if (!user) {
-      if (activeRoleKey !== null) {
-        activeRoleKey = null;
-        resetAllPanelsAndNav();
+      if (activeUserKey !== null) {
+        activeUserKey = null;
+        resetRoleWorkspace();
       }
       return;
     }
 
     const key = `${user.userId || user.username}:${user.role}`;
-    if (activeRoleKey === key && document.getElementById('role-workspace-subnav')) return;
-    activeRoleKey = key;
-    resetAllPanelsAndNav();
+    if (activeUserKey === key && document.getElementById('role-workspace-subnav')) return;
+    activeUserKey = key;
+    resetRoleWorkspace();
 
-    // If STUDENT, ensure student navigation is active and return
     if (user.role === 'STUDENT') {
-      const firstStudentBtn = document.querySelector('.nav-btn[data-tab="adventure"]') || document.querySelector('.nav-btn[data-tab]');
+      const firstStudentBtn =
+        document.querySelector('.nav-btn[data-tab="adventure"]') ||
+        Array.from(document.querySelectorAll('.nav-btn[data-tab]')).find(
+          (b) => !(b.getAttribute('data-tab') || '').includes('admin')
+        );
       if (firstStudentBtn) firstStudentBtn.click();
       return;
     }
 
     if (user.role !== 'INSTRUCTOR' && user.role !== 'ADMIN') return;
 
-    // Populate admin/instructor data first while tabs are still reachable
-    triggerAdminRefresh();
+    // Trigger existing admin tab click handlers once so all admin lists populate immediately
+    document.querySelectorAll('.nav-btn[data-tab]').forEach((btn) => {
+      const tab = (btn.getAttribute('data-tab') || '').toLowerCase();
+      if (tab.includes('admin')) {
+        btn.style.display = '';
+        btn.classList.remove('hidden');
+        btn.click();
+      }
+    });
 
-    // Reveal admin-marked elements and hide student-only nav tabs
+    // Reveal admin-only wrappers and hide top nav tabs replaced by our clean sub-navigation
     document.querySelectorAll('[data-role="ADMIN"], .admin-only').forEach((el) => {
       el.style.display = '';
       el.classList.remove('hidden');
     });
-
     document.querySelectorAll('.nav-btn[data-tab]').forEach((btn) => {
-      const tab = (btn.getAttribute('data-tab') || '').toLowerCase();
-      if (['adventure', 'lab', 'quizzes', 'classrooms', 'progress'].includes(tab) || tab.includes('admin')) {
-        btn.style.display = 'none';
-      }
+      btn.style.display = 'none';
     });
 
-    makeFormCollapsible('create-class-form', '+ New Classroom');
-    makeFormCollapsible('create-game-form', '+ New Challenge');
-    makeFormCollapsible('create-quiz-form', '+ New Quiz');
-    makeFormCollapsible('add-question-form', '+ Add Question');
-    makeFormCollapsible('create-topic-form', '+ New Topic');
-    makeFormCollapsible('admin-create-user-form', '+ New User');
+    // Collapse creation forms using their exact HTML IDs
+    makeFormCollapsible('admin-class-form', '+ New Classroom');
+    makeFormCollapsible('admin-game-form', '+ New Challenge');
+    makeFormCollapsible('admin-quiz-form', '+ New Quiz');
+    makeFormCollapsible('admin-question-form', '+ Add Question');
+    makeFormCollapsible('admin-topic-form', '+ New Topic');
+    makeFormCollapsible('admin-user-form', '+ New User');
+
+    initGradebookEnhancements();
+    initUserSearchAndSubmissionFilter();
 
     if (user.role === 'INSTRUCTOR') {
       ['admin-game-mode', 'admin-quiz-mode'].forEach((id) => {
         const sel = document.getElementById(id);
         if (!sel) return;
         sel.value = 'classroom';
+        sel.dispatchEvent(new Event('change'));
         Array.from(sel.options).forEach((opt) => {
           if (opt.value === 'adventure') opt.disabled = true;
         });
@@ -2598,7 +2507,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const subnav = document.createElement('div');
     subnav.id = 'role-workspace-subnav';
     subnav.className = 'panel';
-    subnav.style.cssText = 'display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem; margin-bottom:1rem; padding:0.75rem 1rem;';
+    subnav.style.cssText =
+      'display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem; margin-bottom:1rem; padding:0.75rem 1rem;';
 
     const badgeTitle = user.role === 'INSTRUCTOR' ? 'Instructor Workspace' : 'System Admin Console';
     const views =
@@ -2620,19 +2530,26 @@ document.addEventListener('DOMContentLoaded', () => {
         <span class="pill ${user.role === 'INSTRUCTOR' ? 'pill-purple' : ''}" style="margin-left:0.4rem;">${user.role}</span>
       </div>
       <div class="inline-controls" style="gap:0.45rem; flex-wrap:wrap;">
-        ${views.map((v, i) => `<button type="button" class="btn ${i === 0 ? 'btn-primary' : 'btn-secondary'} btn-sm" data-subview="${v.id}">${v.label}</button>`).join('')}
+        ${views
+          .map(
+            (v, i) =>
+              `<button type="button" class="btn ${i === 0 ? 'btn-primary' : 'btn-secondary'} btn-sm" data-subview="${v.id}">${v.label}</button>`
+          )
+          .join('')}
       </div>
     `;
 
-    const firstTabSection = document.querySelector('.tab-panel');
-    if (firstTabSection?.parentElement) {
-      firstTabSection.parentElement.insertBefore(subnav, firstTabSection);
+    const tabAdminClasses = document.getElementById('tab-admin-classes');
+    const tabAdmin = document.getElementById('tab-admin');
+    const anchorTab = tabAdminClasses || tabAdmin;
+    if (anchorTab?.parentElement) {
+      anchorTab.parentElement.insertBefore(subnav, anchorTab);
     }
 
-    const setBoxVisible = (elId, visible) => {
-      const box = findCardBox(elId);
-      if (box && !box.classList.contains('tab-panel')) {
-        box.style.display = visible ? '' : 'none';
+    const setCardVisible = (elId, visible) => {
+      const card = getCardContainer(elId);
+      if (card && !(card.id || '').startsWith('tab-')) {
+        card.style.display = visible ? '' : 'none';
       }
     };
 
@@ -2643,13 +2560,11 @@ document.addEventListener('DOMContentLoaded', () => {
         b.classList.toggle('btn-secondary', !active);
       });
 
-      // Show every tab-panel that contains at least one admin/instructor element; hide pure student tab-panels
-      document.querySelectorAll('.tab-panel').forEach((p) => {
-        const hasAdminContent =
-          p.id.toLowerCase().includes('admin') ||
-          Boolean(p.querySelector('[id^="admin-"], #create-class-form, #create-game-form, #create-quiz-form, #create-topic-form, #add-question-form'));
-        p.style.display = hasAdminContent ? 'block' : 'none';
-        if (hasAdminContent) p.classList.remove('hidden');
+      // Hide all student sections; show admin sections that contain active sub-view cards
+      document.querySelectorAll('section[id^="tab-"]').forEach((sec) => {
+        const isAdminSec = sec.id === 'tab-admin-classes' || sec.id === 'tab-admin';
+        sec.style.display = isAdminSec ? 'block' : 'none';
+        if (isAdminSec) sec.classList.remove('hidden');
       });
 
       if (user.role === 'INSTRUCTOR') {
@@ -2657,51 +2572,66 @@ document.addEventListener('DOMContentLoaded', () => {
         const isWork = viewId === 'inst-work';
         const isReviews = viewId === 'inst-reviews';
 
+        if (tabAdminClasses) tabAdminClasses.style.display = isClasses || isWork ? 'block' : 'none';
+        if (tabAdmin) tabAdmin.style.display = isReviews ? 'block' : 'none';
+
         const hub = document.getElementById('multi-class-hub');
         if (hub) hub.style.display = isClasses ? '' : 'none';
-        setBoxVisible('create-class-form', isClasses);
-        setBoxVisible('admin-gradebook', isClasses);
+        setCardVisible('gradebook-tbody', isClasses);
+        setCardVisible('admin-class-form', isClasses);
+        setCardVisible('admin-classes-list', isClasses);
 
-        setBoxVisible('create-game-form', isWork);
-        setBoxVisible('create-quiz-form', isWork);
-        setBoxVisible('add-question-form', isWork);
-        setBoxVisible('admin-games-list', isWork);
+        setCardVisible('admin-game-form', isWork);
+        setCardVisible('admin-games-list', isWork);
+        setCardVisible('admin-quiz-form', isWork);
+        setCardVisible('admin-quizzes-list', isWork);
+        setCardVisible('admin-question-form', isWork);
 
-        setBoxVisible('admin-game-submissions', isReviews);
-        setBoxVisible('admin-quiz-attempts', isReviews);
+        setCardVisible('admin-gamesubs-list', isReviews);
+        setCardVisible('admin-attempts-list', isReviews);
 
-        setBoxVisible('admin-users-list', false);
-        setBoxVisible('admin-create-user-form', false);
-        setBoxVisible('create-topic-form', false);
-        setBoxVisible('admin-topics-list', false);
-        setBoxVisible('admin-feedback-list', false);
-        setBoxVisible('admin-progress-list', false);
-        setBoxVisible('admin-reset-activity-btn', false);
+        // Hide System Admin cards from Instructor
+        setCardVisible('admin-topic-form', false);
+        setCardVisible('admin-topics-list', false);
+        setCardVisible('admin-user-form', false);
+        setCardVisible('admin-users-list', false);
+        setCardVisible('admin-progress-list', false);
+        setCardVisible('admin-feedback-list', false);
+        setCardVisible('admin-reset-activity-btn', false);
       } else {
         const isUsers = viewId === 'adm-users';
         const isCurr = viewId === 'adm-curriculum';
         const isMaint = viewId === 'adm-maintenance';
 
-        setBoxVisible('admin-users-list', isUsers);
-        setBoxVisible('admin-create-user-form', isUsers);
-        setBoxVisible('admin-progress-list', isUsers);
+        if (tabAdminClasses) tabAdminClasses.style.display = isCurr ? 'block' : 'none';
+        if (tabAdmin) tabAdmin.style.display = isUsers || isCurr || isMaint ? 'block' : 'none';
 
-        setBoxVisible('create-topic-form', isCurr);
-        setBoxVisible('admin-topics-list', isCurr);
-        setBoxVisible('create-game-form', isCurr);
-        setBoxVisible('create-quiz-form', isCurr);
-        setBoxVisible('add-question-form', isCurr);
-        setBoxVisible('admin-games-list', isCurr);
+        // 1. Users & Roles
+        setCardVisible('admin-user-form', isUsers);
+        setCardVisible('admin-users-list', isUsers);
+        setCardVisible('admin-progress-list', isUsers);
 
-        setBoxVisible('admin-feedback-list', isMaint);
-        setBoxVisible('admin-reset-activity-btn', isMaint);
+        // 2. Curriculum & Practice
+        setCardVisible('admin-topic-form', isCurr);
+        setCardVisible('admin-topics-list', isCurr);
+        setCardVisible('admin-game-form', isCurr);
+        setCardVisible('admin-games-list', isCurr);
+        setCardVisible('admin-quiz-form', isCurr);
+        setCardVisible('admin-quizzes-list', isCurr);
+        setCardVisible('admin-question-form', isCurr);
 
+        // 3. Feedback & Maintenance
+        setCardVisible('admin-feedback-list', isMaint);
+        setCardVisible('admin-reset-activity-btn', isMaint);
+
+        // Hide Classroom Gradebook & Submission grading cards from System Admin
         const hub = document.getElementById('multi-class-hub');
         if (hub) hub.style.display = 'none';
-        setBoxVisible('create-class-form', false);
-        setBoxVisible('admin-gradebook', false);
-        setBoxVisible('admin-game-submissions', false);
-        setBoxVisible('admin-quiz-attempts', false);
+        setCardVisible('gradebook-tbody', false);
+        setCardVisible('admin-class-form', false);
+        setCardVisible('admin-classes-list', false);
+        setCardVisible('admin-gamesubs-list', false);
+        setCardVisible('admin-attempts-list', false);
       }
     };
 
@@ -2712,6 +2642,6 @@ document.addEventListener('DOMContentLoaded', () => {
     activateSubView(views[0].id);
   };
 
-  setInterval(applyWorkspaceForCurrentUser, 300);
-  document.addEventListener('DOMContentLoaded', applyWorkspaceForCurrentUser);
+  setInterval(applyWorkspace, 300);
+  document.addEventListener('DOMContentLoaded', applyWorkspace);
 })();

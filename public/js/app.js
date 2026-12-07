@@ -1,3 +1,9 @@
+function formatAttemptRule(policy) {
+  if (policy === 'first') return '1 graded try (exam mode)';
+  if (policy === 'latest') return 'Retries allowed (latest score counts)';
+  return 'Unlimited retries (highest score counts)';
+}
+
 const state = {
   token: localStorage.getItem('dsa_token') || null,
   user: null,

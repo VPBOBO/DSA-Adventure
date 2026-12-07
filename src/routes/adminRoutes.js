@@ -3,7 +3,7 @@ const router = express.Router();
 const adminController = require('../controllers/adminController');
 const { requireAuth, requireRole } = require('../middleware/authMiddleware');
 
-router.use(requireAuth, requireRole('ADMIN'));
+router.use(requireAuth, requireRole('INSTRUCTOR', 'ADMIN'));
 
 // Classrooms & Gradebook
 router.get('/classes', adminController.listClassrooms);

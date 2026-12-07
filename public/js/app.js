@@ -2422,32 +2422,45 @@ document.addEventListener('DOMContentLoaded', () => {
   setTimeout(initBulkEnrollDrawer, 800);
 });
 
+// Role-Separated Workspaces (Instructor vs. System Admin)
+(function setupRoleWorkspaces() {
+  let activeRoleKey = null;
 
-// Role-Separated Workspaces (Instructor vs. System Admin) with Clean Sub-Tabs & Collapsible Forms
-function initRoleSeparatedWorkspaces() {
-  const user = state?.user;
-  if (!user || (user.role !== 'INSTRUCTOR' && user.role !== 'ADMIN')) return;
-  if (document.getElementById('role-workspace-subnav')) return;
+  // Hide Class Code input during registration when Instructor is selected
+  const syncRegRoleFields = () => {
+    const roleSel = document.getElementById('reg-role');
+    const joinInput = document.getElementById('reg-joincode');
+    if (!roleSel || !joinInput) return;
+    const isInstructor = roleSel.value === 'INSTRUCTOR';
+    joinInput.style.display = isInstructor ? 'none' : '';
+    if (isInstructor) joinInput.value = '';
+  };
 
-  // Ensure instructor/admin tabs are visible for both INSTRUCTOR and ADMIN roles
-  document.querySelectorAll('[data-role="ADMIN"], .admin-only').forEach((el) => {
-    el.style.display = '';
-    el.classList.remove('hidden');
+  document.addEventListener('change', (e) => {
+    if (e.target && e.target.id === 'reg-role') syncRegRoleFields();
   });
 
-  // Hide student-only practice clutter from Instructor & System Admin top bar
-  document.querySelectorAll('.nav-btn[data-tab]').forEach((btn) => {
-    const tab = btn.getAttribute('data-tab') || '';
-    if (['adventure', 'lab', 'quizzes', 'classrooms', 'progress'].includes(tab)) {
-      btn.style.display = 'none';
+  const findCardBox = (elId) => {
+    const el = document.getElementById(elId);
+    if (!el) return null;
+    let cur = el.parentElement;
+    while (cur && cur !== document.body) {
+      if (
+        cur.classList.contains('panel') &&
+        !cur.classList.contains('tab-panel') &&
+        !cur.classList.contains('two-col')
+      ) {
+        return cur;
+      }
+      cur = cur.parentElement;
     }
-  });
+    return el.parentElement;
+  };
 
-  // Wrap creation forms in clean collapsible drawers so populated tables stay uncluttered
   const makeFormCollapsible = (formId, buttonLabel) => {
     const form = document.getElementById(formId);
-    const card = form?.closest('.panel') || form?.parentElement;
-    if (!card || card.dataset.collapsibleReady) return;
+    const card = findCardBox(formId);
+    if (!form || !card || card.dataset.collapsibleReady) return;
     card.dataset.collapsibleReady = '1';
 
     const header = card.querySelector('h3, h4');
@@ -2462,7 +2475,6 @@ function initRoleSeparatedWorkspaces() {
     toggle.type = 'button';
     toggle.className = 'btn btn-secondary btn-sm';
     toggle.textContent = buttonLabel;
-    toggle.style.marginLeft = '0.5rem';
 
     if (header) {
       header.style.display = 'flex';
@@ -2480,165 +2492,183 @@ function initRoleSeparatedWorkspaces() {
     });
   };
 
-  makeFormCollapsible('create-class-form', '+ New Classroom');
-  makeFormCollapsible('create-game-form', '+ New Challenge');
-  makeFormCollapsible('create-quiz-form', '+ New Quiz');
-  makeFormCollapsible('add-question-form', '+ Add Question');
-  makeFormCollapsible('create-topic-form', '+ New Topic');
-  makeFormCollapsible('admin-create-user-form', '+ New User');
-
-  // Lock Instructors to Classroom Mode when creating challenges/quizzes
-  if (user.role === 'INSTRUCTOR') {
-    ['admin-game-mode', 'admin-quiz-mode'].forEach((id) => {
-      const sel = document.getElementById(id);
-      if (!sel) return;
-      sel.value = 'classroom';
-      Array.from(sel.options).forEach((opt) => {
-        if (opt.value === 'adventure') opt.disabled = true;
-      });
+  const resetWorkspaceUI = () => {
+    const oldSubnav = document.getElementById('role-workspace-subnav');
+    if (oldSubnav) oldSubnav.remove();
+    document.querySelectorAll('.nav-btn[data-tab]').forEach((btn) => {
+      btn.style.display = '';
     });
-  }
+  };
 
-  // Build role-specific sub-tab bar to show one focused workspace view at a time
-  const mainContainer = document.querySelector('main') || document.body;
-  const subnav = document.createElement('div');
-  subnav.id = 'role-workspace-subnav';
-  subnav.className = 'panel';
-  subnav.style.cssText = 'display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem; margin-bottom:1rem; padding:0.75rem 1rem;';
+  const applyWorkspaceForCurrentUser = () => {
+    syncRegRoleFields();
+    const user = typeof state !== 'undefined' ? state?.user : null;
 
-  const badgeTitle = user.role === 'INSTRUCTOR' ? 'Instructor Workspace' : 'System Admin Console';
-  const views =
-    user.role === 'INSTRUCTOR'
-      ? [
-          { id: 'inst-classes', label: '1. Classes & Gradebook' },
-          { id: 'inst-work', label: '2. Missions & Quizzes' },
-          { id: 'inst-reviews', label: '3. Review Submissions' },
-        ]
-      : [
-          { id: 'adm-users', label: '1. Users & Roles' },
-          { id: 'adm-curriculum', label: '2. Curriculum & Practice' },
-          { id: 'adm-maintenance', label: '3. Feedback & Maintenance' },
-        ];
+    if (!user) {
+      if (activeRoleKey !== null) {
+        activeRoleKey = null;
+        resetWorkspaceUI();
+      }
+      return;
+    }
 
-  subnav.innerHTML = `
-    <div>
-      <strong>${badgeTitle}</strong>
-      <span class="pill ${user.role === 'INSTRUCTOR' ? 'pill-purple' : ''}" style="margin-left:0.4rem;">${user.role}</span>
-    </div>
-    <div class="inline-controls" style="gap:0.45rem; flex-wrap:wrap;">
-      ${views.map((v, i) => `<button type="button" class="btn ${i === 0 ? 'btn-primary' : 'btn-secondary'} btn-sm" data-subview="${v.id}">${v.label}</button>`).join('')}
-    </div>
-  `;
+    const key = `${user.userId || user.username}:${user.role}`;
+    if (activeRoleKey === key && document.getElementById('role-workspace-subnav')) return;
+    activeRoleKey = key;
+    resetWorkspaceUI();
 
-  const firstTabSection = document.querySelector('.tab-panel');
-  if (firstTabSection) {
-    firstTabSection.parentElement.insertBefore(subnav, firstTabSection);
-  } else {
-    mainContainer.prepend(subnav);
-  }
+    if (user.role !== 'INSTRUCTOR' && user.role !== 'ADMIN') return;
 
-  const activateSubView = (viewId) => {
-    subnav.querySelectorAll('[data-subview]').forEach((b) => {
-      const active = b.getAttribute('data-subview') === viewId;
-      b.classList.toggle('btn-primary', active);
-      b.classList.toggle('btn-secondary', !active);
+    // Show admin/instructor elements and hide student-only navigation tabs
+    document.querySelectorAll('[data-role="ADMIN"], .admin-only').forEach((el) => {
+      el.style.display = '';
+      el.classList.remove('hidden');
     });
 
-    // Ensure underlying admin tab panels are reachable
-    const adminPanels = Array.from(document.querySelectorAll('.tab-panel')).filter((p) =>
-      p.id.toLowerCase().includes('admin')
-    );
-    adminPanels.forEach((p) => {
-      p.style.display = 'block';
-      p.classList.remove('hidden');
+    document.querySelectorAll('.nav-btn[data-tab]').forEach((btn) => {
+      const tab = (btn.getAttribute('data-tab') || '').toLowerCase();
+      if (['adventure', 'lab', 'quizzes', 'classrooms', 'progress'].includes(tab) || tab.includes('admin')) {
+        btn.style.display = 'none';
+      }
     });
 
-    const showPanelContaining = (elId, show) => {
-      const el = document.getElementById(elId);
-      const box = el?.closest('.panel') || el?.parentElement;
-      if (box) box.style.display = show ? '' : 'none';
-    };
+    makeFormCollapsible('create-class-form', '+ New Classroom');
+    makeFormCollapsible('create-game-form', '+ New Challenge');
+    makeFormCollapsible('create-quiz-form', '+ New Quiz');
+    makeFormCollapsible('add-question-form', '+ Add Question');
+    makeFormCollapsible('create-topic-form', '+ New Topic');
+    makeFormCollapsible('admin-create-user-form', '+ New User');
 
     if (user.role === 'INSTRUCTOR') {
-      const isClasses = viewId === 'inst-classes';
-      const isWork = viewId === 'inst-work';
-      const isReviews = viewId === 'inst-reviews';
-
-      const hub = document.getElementById('multi-class-hub');
-      if (hub) hub.style.display = isClasses ? '' : 'none';
-      showPanelContaining('create-class-form', isClasses);
-      showPanelContaining('admin-gradebook', isClasses);
-
-      showPanelContaining('create-game-form', isWork);
-      showPanelContaining('create-quiz-form', isWork);
-      showPanelContaining('add-question-form', isWork);
-      showPanelContaining('admin-games-list', isWork);
-
-      showPanelContaining('admin-game-submissions', isReviews);
-      showPanelContaining('admin-quiz-attempts', isReviews);
-
-      // Hide Admin-only panels from Instructor
-      showPanelContaining('admin-users-list', false);
-      showPanelContaining('admin-create-user-form', false);
-      showPanelContaining('create-topic-form', false);
-      showPanelContaining('admin-topics-list', false);
-      showPanelContaining('admin-feedback-list', false);
-      showPanelContaining('admin-progress-list', false);
-      const resetBtn = document.getElementById('admin-reset-activity-btn');
-      if (resetBtn?.closest('.panel')) resetBtn.closest('.panel').style.display = 'none';
-    } else {
-      const isUsers = viewId === 'adm-users';
-      const isCurr = viewId === 'adm-curriculum';
-      const isMaint = viewId === 'adm-maintenance';
-
-      showPanelContaining('admin-users-list', isUsers);
-      showPanelContaining('admin-create-user-form', isUsers);
-      showPanelContaining('admin-progress-list', isUsers);
-
-      showPanelContaining('create-topic-form', isCurr);
-      showPanelContaining('admin-topics-list', isCurr);
-      showPanelContaining('create-game-form', isCurr);
-      showPanelContaining('create-quiz-form', isCurr);
-      showPanelContaining('add-question-form', isCurr);
-      showPanelContaining('admin-games-list', isCurr);
-
-      showPanelContaining('admin-feedback-list', isMaint);
-      const resetBtn = document.getElementById('admin-reset-activity-btn');
-      if (resetBtn?.closest('.panel')) resetBtn.closest('.panel').style.display = isMaint ? '' : 'none';
-
-      // Hide classroom gradebook clutter from System Admin
-      const hub = document.getElementById('multi-class-hub');
-      if (hub) hub.style.display = 'none';
-      showPanelContaining('create-class-form', false);
-      showPanelContaining('admin-gradebook', false);
-      showPanelContaining('admin-game-submissions', false);
-      showPanelContaining('admin-quiz-attempts', false);
+      ['admin-game-mode', 'admin-quiz-mode'].forEach((id) => {
+        const sel = document.getElementById(id);
+        if (!sel) return;
+        sel.value = 'classroom';
+        Array.from(sel.options).forEach((opt) => {
+          if (opt.value === 'adventure') opt.disabled = true;
+        });
+      });
     }
+
+    const subnav = document.createElement('div');
+    subnav.id = 'role-workspace-subnav';
+    subnav.className = 'panel';
+    subnav.style.cssText = 'display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem; margin-bottom:1rem; padding:0.75rem 1rem;';
+
+    const badgeTitle = user.role === 'INSTRUCTOR' ? 'Instructor Workspace' : 'System Admin Console';
+    const views =
+      user.role === 'INSTRUCTOR'
+        ? [
+            { id: 'inst-classes', label: '1. Classes & Gradebook' },
+            { id: 'inst-work', label: '2. Missions & Quizzes' },
+            { id: 'inst-reviews', label: '3. Review Submissions' },
+          ]
+        : [
+            { id: 'adm-users', label: '1. Users & Roles' },
+            { id: 'adm-curriculum', label: '2. Curriculum & Practice' },
+            { id: 'adm-maintenance', label: '3. Feedback & Maintenance' },
+          ];
+
+    subnav.innerHTML = `
+      <div>
+        <strong>${badgeTitle}</strong>
+        <span class="pill ${user.role === 'INSTRUCTOR' ? 'pill-purple' : ''}" style="margin-left:0.4rem;">${user.role}</span>
+      </div>
+      <div class="inline-controls" style="gap:0.45rem; flex-wrap:wrap;">
+        ${views.map((v, i) => `<button type="button" class="btn ${i === 0 ? 'btn-primary' : 'btn-secondary'} btn-sm" data-subview="${v.id}">${v.label}</button>`).join('')}
+      </div>
+    `;
+
+    const firstTabSection = document.querySelector('.tab-panel');
+    if (firstTabSection?.parentElement) {
+      firstTabSection.parentElement.insertBefore(subnav, firstTabSection);
+    }
+
+    const setBoxVisible = (elId, visible) => {
+      const box = findCardBox(elId);
+      if (box && !box.classList.contains('tab-panel')) {
+        box.style.display = visible ? '' : 'none';
+      }
+    };
+
+    const activateSubView = (viewId) => {
+      subnav.querySelectorAll('[data-subview]').forEach((b) => {
+        const active = b.getAttribute('data-subview') === viewId;
+        b.classList.toggle('btn-primary', active);
+        b.classList.toggle('btn-secondary', !active);
+      });
+
+      // Keep admin tab sections visible and hide student tab sections
+      document.querySelectorAll('.tab-panel').forEach((p) => {
+        const isAdminTab = p.id.toLowerCase().includes('admin');
+        p.style.display = isAdminTab ? 'block' : 'none';
+        if (isAdminTab) p.classList.remove('hidden');
+      });
+
+      if (user.role === 'INSTRUCTOR') {
+        const isClasses = viewId === 'inst-classes';
+        const isWork = viewId === 'inst-work';
+        const isReviews = viewId === 'inst-reviews';
+
+        const hub = document.getElementById('multi-class-hub');
+        if (hub) hub.style.display = isClasses ? '' : 'none';
+        setBoxVisible('create-class-form', isClasses);
+        setBoxVisible('admin-gradebook', isClasses);
+
+        setBoxVisible('create-game-form', isWork);
+        setBoxVisible('create-quiz-form', isWork);
+        setBoxVisible('add-question-form', isWork);
+        setBoxVisible('admin-games-list', isWork);
+
+        setBoxVisible('admin-game-submissions', isReviews);
+        setBoxVisible('admin-quiz-attempts', isReviews);
+
+        setBoxVisible('admin-users-list', false);
+        setBoxVisible('admin-create-user-form', false);
+        setBoxVisible('create-topic-form', false);
+        setBoxVisible('admin-topics-list', false);
+        setBoxVisible('admin-feedback-list', false);
+        setBoxVisible('admin-progress-list', false);
+        setBoxVisible('admin-reset-activity-btn', false);
+      } else {
+        const isUsers = viewId === 'adm-users';
+        const isCurr = viewId === 'adm-curriculum';
+        const isMaint = viewId === 'adm-maintenance';
+
+        setBoxVisible('admin-users-list', isUsers);
+        setBoxVisible('admin-create-user-form', isUsers);
+        setBoxVisible('admin-progress-list', isUsers);
+
+        setBoxVisible('create-topic-form', isCurr);
+        setBoxVisible('admin-topics-list', isCurr);
+        setBoxVisible('create-game-form', isCurr);
+        setBoxVisible('create-quiz-form', isCurr);
+        setBoxVisible('add-question-form', isCurr);
+        setBoxVisible('admin-games-list', isCurr);
+
+        setBoxVisible('admin-feedback-list', isMaint);
+        setBoxVisible('admin-reset-activity-btn', isMaint);
+
+        const hub = document.getElementById('multi-class-hub');
+        if (hub) hub.style.display = 'none';
+        setBoxVisible('create-class-form', false);
+        setBoxVisible('admin-gradebook', false);
+        setBoxVisible('admin-game-submissions', false);
+        setBoxVisible('admin-quiz-attempts', false);
+      }
+    };
+
+    subnav.querySelectorAll('[data-subview]').forEach((btn) => {
+      btn.addEventListener('click', () => activateSubView(btn.getAttribute('data-subview')));
+    });
+
+    // Trigger existing admin data loaders if available
+    if (typeof loadAdminData === 'function') loadAdminData().catch?.(() => {});
+    if (typeof loadAdminDashboard === 'function') loadAdminDashboard().catch?.(() => {});
+
+    activateSubView(views[0].id);
   };
 
-  subnav.querySelectorAll('[data-subview]').forEach((btn) => {
-    btn.addEventListener('click', () => activateSubView(btn.getAttribute('data-subview')));
-  });
-
-  // Hide old redundant top admin nav buttons since subnav replaces them cleanly
-  document.querySelectorAll('.nav-btn[data-tab]').forEach((btn) => {
-    if ((btn.getAttribute('data-tab') || '').toLowerCase().includes('admin')) {
-      btn.style.display = 'none';
-    }
-  });
-
-  activateSubView(views[0].id);
-}
-
-// Re-check workspace layout whenever user logs in or page finishes initializing
-const _origRenderApp = typeof renderApp === 'function' ? renderApp : null;
-if (_origRenderApp) {
-  renderApp = function (...args) {
-    const out = _origRenderApp.apply(this, args);
-    setTimeout(initRoleSeparatedWorkspaces, 150);
-    return out;
-  };
-}
-document.addEventListener('DOMContentLoaded', () => {
-  setTimeout(initRoleSeparatedWorkspaces, 900);
-});
+  setInterval(applyWorkspaceForCurrentUser, 300);
+  document.addEventListener('DOMContentLoaded', applyWorkspaceForCurrentUser);
+})();

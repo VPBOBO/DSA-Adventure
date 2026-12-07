@@ -1,3 +1,5 @@
+const _pool = require('../db/pool');
+const _ClassroomService = require('../services/ClassroomService');
 const pool = require('../db/pool');
 const AuthService = require('../services/AuthService');
 const ProgressService = require('../services/ProgressService');
@@ -46,7 +48,7 @@ exports.updateClassroomWeights = async (req, res, next) => {
 exports.deleteClassroom = async (req, res, next) => {
   try {
     const classroomId = Number(req.params.classroomId);
-    await pool.query('DELETE FROM classrooms WHERE classroom_id = $1', [classroomId]);
+    await _pool.query('DELETE FROM classrooms WHERE classroom_id = $1', [classroomId]);
     res.json({ deleted: true });
   } catch (err) {
     next(err);
@@ -56,7 +58,7 @@ exports.deleteClassroom = async (req, res, next) => {
 exports.getClassroomGradebook = async (req, res, next) => {
   try {
     const classroomId = Number(req.params.classroomId);
-    const gradebook = await ClassroomService.getClassroomGradebook(classroomId);
+    const gradebook = await _ClassroomService.getClassroomGradebook(classroomId);
     res.json(gradebook);
   } catch (err) {
     next(err);
@@ -78,7 +80,7 @@ exports.exportClassroomGradebookCsv = async (req, res, next) => {
 // Games (classroom and practice)
 exports.listGames = async (req, res, next) => {
   try {
-    const { rows } = await pool.query(
+    const { rows } = await _pool.query(
       `SELECT g.*, c.title AS classroom_title, c.join_code, t.title AS topic_title,
               (SELECT COUNT(*)::int FROM game_submissions gs WHERE gs.game_id = g.game_id AND gs.is_correct = TRUE) AS clear_count
        FROM games g
@@ -104,7 +106,7 @@ exports.createGame = async (req, res, next) => {
 exports.deleteGame = async (req, res, next) => {
   try {
     const gameId = Number(req.params.gameId);
-    await pool.query('DELETE FROM games WHERE game_id = $1', [gameId]);
+    await _pool.query('DELETE FROM games WHERE game_id = $1', [gameId]);
     res.json({ deleted: true });
   } catch (err) {
     next(err);
@@ -114,7 +116,7 @@ exports.deleteGame = async (req, res, next) => {
 // Users
 exports.listUsers = async (req, res, next) => {
   try {
-    const { rows } = await pool.query(
+    const { rows } = await _pool.query(
       'SELECT user_id, name, username, role, is_active, adventure_points, classroom_points FROM users ORDER BY user_id ASC'
     );
     res.json(rows);
@@ -132,7 +134,7 @@ exports.createUser = async (req, res, next) => {
     const cleanRole = String(role || 'STUDENT').trim().toUpperCase() === 'ADMIN' ? 'ADMIN' : 'STUDENT';
     const cleanUsername = username.trim().toLowerCase();
     const passwordHash = await AuthService.hashPassword(password);
-    const { rows } = await pool.query(
+    const { rows } = await _pool.query(
       `INSERT INTO users (name, username, password_hash, role, is_active)
        VALUES ($1, $2, $3, $4, $5)
        RETURNING user_id, name, username, role, is_active`,
@@ -149,7 +151,7 @@ exports.updateUser = async (req, res, next) => {
   try {
     const userId = Number(req.params.userId);
     const { name, role, isActive } = req.body;
-    const { rows } = await pool.query(
+    const { rows } = await _pool.query(
       `UPDATE users
        SET name = COALESCE($1, name),
            role = COALESCE($2, role),
@@ -172,7 +174,7 @@ exports.createTopic = async (req, res, next) => {
     if (!title || !description) {
       return res.status(400).json({ error: 'Topic title and description are required.' });
     }
-    const { rows } = await pool.query(
+    const { rows } = await _pool.query(
       'INSERT INTO topics (title, description) VALUES ($1, $2) RETURNING *',
       [title.trim(), description.trim()]
     );
@@ -186,7 +188,7 @@ exports.updateTopic = async (req, res, next) => {
   try {
     const topicId = Number(req.params.topicId);
     const { title, description } = req.body;
-    const { rows } = await pool.query(
+    const { rows } = await _pool.query(
       `UPDATE topics
        SET title = COALESCE($1, title),
            description = COALESCE($2, description)
@@ -204,7 +206,7 @@ exports.updateTopic = async (req, res, next) => {
 exports.deleteTopic = async (req, res, next) => {
   try {
     const topicId = Number(req.params.topicId);
-    const { rowCount } = await pool.query('DELETE FROM topics WHERE topic_id = $1', [topicId]);
+    const { rowCount } = await _pool.query('DELETE FROM topics WHERE topic_id = $1', [topicId]);
     if (rowCount === 0) return res.status(404).json({ error: 'Topic not found.' });
     res.json({ deleted: true });
   } catch (err) {
@@ -235,7 +237,7 @@ exports.createQuiz = async (req, res, next) => {
     const validPolicies = ['best', 'latest', 'first'];
     const cleanPolicy = validPolicies.includes(gradingPolicy) ? gradingPolicy : 'best';
 
-    const { rows } = await pool.query(
+    const { rows } = await _pool.query(
       `INSERT INTO quizzes (topic_id, mode, classroom_id, title, max_points, grading_policy, due_at)
        VALUES ($1, $2, $3, $4, $5, $6, $7)
        RETURNING *`,
@@ -258,7 +260,7 @@ exports.createQuiz = async (req, res, next) => {
 exports.deleteQuiz = async (req, res, next) => {
   try {
     const quizId = Number(req.params.quizId);
-    await pool.query('DELETE FROM quizzes WHERE quiz_id = $1', [quizId]);
+    await _pool.query('DELETE FROM quizzes WHERE quiz_id = $1', [quizId]);
     res.json({ deleted: true });
   } catch (err) {
     next(err);
@@ -277,7 +279,7 @@ exports.createQuestion = async (req, res, next) => {
       if (parsed.length >= 2) optionsJson = JSON.stringify(parsed);
     }
 
-    const { rows } = await pool.query(
+    const { rows } = await _pool.query(
       'INSERT INTO questions (quiz_id, question_text, options_json, correct_answer) VALUES ($1, $2, $3, $4) RETURNING *',
       [Number(quizId), questionText.trim(), optionsJson, correctAnswer.trim()]
     );
@@ -297,7 +299,7 @@ exports.reviewGameSubmission = async (req, res, next) => {
         ? null
         : Number(overrideScore);
 
-    const { rows } = await pool.query(
+    const { rows } = await _pool.query(
       `UPDATE game_submissions
        SET instructor_override_score = $1,
            instructor_note = $2
@@ -321,7 +323,7 @@ exports.reviewQuizAttempt = async (req, res, next) => {
         ? null
         : Number(overrideScore);
 
-    const { rows } = await pool.query(
+    const { rows } = await _pool.query(
       `UPDATE quiz_attempts
        SET instructor_override_score = $1,
            instructor_note = $2
@@ -339,7 +341,7 @@ exports.reviewQuizAttempt = async (req, res, next) => {
 exports.getOverviewReports = async (req, res, next) => {
   try {
     const [attemptsRes, gameSubsRes, progressRes, feedbackRes] = await Promise.all([
-      pool.query(
+      _pool.query(
         `SELECT qa.attempt_id, u.name AS student_name, u.username, q.title AS quiz_title, q.mode,
                 c.title AS classroom_title, qa.score, qa.instructor_override_score, qa.instructor_note, qa.date_taken
          FROM quiz_attempts qa
@@ -348,7 +350,7 @@ exports.getOverviewReports = async (req, res, next) => {
          LEFT JOIN classrooms c ON c.classroom_id = qa.classroom_id
          ORDER BY qa.date_taken DESC LIMIT 25`
       ),
-      pool.query(
+      _pool.query(
         `SELECT gs.submission_id, u.name AS student_name, g.title AS game_title, g.mode, g.max_points,
                 c.title AS classroom_title, gs.student_answer, gs.is_correct, gs.score,
                 gs.instructor_override_score, gs.instructor_note, gs.points_awarded, gs.submitted_at
@@ -358,7 +360,7 @@ exports.getOverviewReports = async (req, res, next) => {
          LEFT JOIN classrooms c ON c.classroom_id = gs.classroom_id
          ORDER BY gs.submitted_at DESC LIMIT 25`
       ),
-      pool.query(
+      _pool.query(
         `SELECT u.user_id, u.name, u.username, u.adventure_points, u.classroom_points,
                 COUNT(CASE WHEN p.status = 'COMPLETED' THEN 1 END)::int AS completed_topics
          FROM users u
@@ -367,7 +369,7 @@ exports.getOverviewReports = async (req, res, next) => {
          GROUP BY u.user_id, u.name, u.username, u.adventure_points, u.classroom_points
          ORDER BY u.classroom_points DESC, u.adventure_points DESC`
       ),
-      pool.query(
+      _pool.query(
         `SELECT f.feedback_id, u.name, u.username, f.rating, f.comment
          FROM feedback f
          JOIN users u ON u.user_id = f.user_id
@@ -395,7 +397,7 @@ exports.getOverviewReports = async (req, res, next) => {
 exports.deleteFeedback = async (req, res, next) => {
   try {
     const feedbackId = Number(req.params.feedbackId);
-    await pool.query('DELETE FROM feedback WHERE feedback_id = $1', [feedbackId]);
+    await _pool.query('DELETE FROM feedback WHERE feedback_id = $1', [feedbackId]);
     res.json({ deleted: true });
   } catch (err) {
     next(err);
@@ -467,7 +469,7 @@ exports.enrollStudentInClassroom = async (req, res, next) => {
       return res.status(400).json({ error: 'Classroom ID and at least one Student ID are required.' });
     }
 
-    const { rows: userRows } = await pool.query(
+    const { rows: userRows } = await _pool.query(
       "SELECT user_id, name FROM users WHERE user_id = ANY($1::int[]) AND role = 'STUDENT'",
       [ids]
     );
@@ -476,7 +478,7 @@ exports.enrollStudentInClassroom = async (req, res, next) => {
     }
 
     for (const u of userRows) {
-      await pool.query(
+      await _pool.query(
         `INSERT INTO class_enrollments (classroom_id, user_id, classroom_points)
          VALUES ($1, $2, 0)
          ON CONFLICT (classroom_id, user_id) DO NOTHING`,
@@ -496,7 +498,7 @@ exports.enrollStudentInClassroom = async (req, res, next) => {
 
 exports.getClassroomsOverview = async (req, res, next) => {
   try {
-    const { rows: classes } = await pool.query(
+    const { rows: classes } = await _pool.query(
       `SELECT c.*, u.name AS instructor_name
        FROM classrooms c
        JOIN users u ON u.user_id = c.instructor_id
@@ -505,7 +507,7 @@ exports.getClassroomsOverview = async (req, res, next) => {
 
     const overview = await Promise.all(
       classes.map(async (c) => {
-        const gb = await ClassroomService.getClassroomGradebook(c.classroom_id);
+        const gb = await _ClassroomService.getClassroomGradebook(c.classroom_id);
         const students = gb.students || gb.rows || [];
         const graded = students.filter((s) => s.overallGrade !== null && s.overallGrade !== undefined);
         const classAverage =
@@ -544,7 +546,7 @@ exports.removeStudentFromClassroom = async (req, res, next) => {
     if (!classroomId || !userId) {
       return res.status(400).json({ error: 'Classroom ID and Student ID are required.' });
     }
-    await pool.query(
+    await _pool.query(
       'DELETE FROM class_enrollments WHERE classroom_id = $1 AND user_id = $2',
       [classroomId, userId]
     );
@@ -554,13 +556,12 @@ exports.removeStudentFromClassroom = async (req, res, next) => {
   }
 };
 
-
 // Role-aware scoping wrappers for Instructor vs. System Admin
 const _origListClassrooms = exports.listClassrooms;
 exports.listClassrooms = async (req, res, next) => {
   if (req.user?.role === 'INSTRUCTOR') {
     try {
-      const { rows } = await pool.query(
+      const { rows } = await _pool.query(
         `SELECT c.*, u.name AS instructor_name,
                 (SELECT COUNT(*)::int FROM class_enrollments ce WHERE ce.classroom_id = c.classroom_id) AS student_count
          FROM classrooms c
@@ -593,7 +594,7 @@ if (exports.getClassroomsOverview) {
   exports.getClassroomsOverview = async (req, res, next) => {
     if (req.user?.role === 'INSTRUCTOR') {
       try {
-        const { rows: classes } = await pool.query(
+        const { rows: classes } = await _pool.query(
           `SELECT c.*, u.name AS instructor_name
            FROM classrooms c
            JOIN users u ON u.user_id = c.instructor_id
@@ -603,7 +604,7 @@ if (exports.getClassroomsOverview) {
         );
         const overview = await Promise.all(
           classes.map(async (c) => {
-            const gb = await ClassroomService.getClassroomGradebook(c.classroom_id);
+            const gb = await _ClassroomService.getClassroomGradebook(c.classroom_id);
             const students = gb.students || gb.rows || [];
             const graded = students.filter((s) => s.overallGrade !== null && s.overallGrade !== undefined);
             const classAverage =
@@ -640,7 +641,7 @@ const _origListUsers = exports.listUsers;
 exports.listUsers = async (req, res, next) => {
   if (req.user?.role === 'INSTRUCTOR') {
     try {
-      const { rows } = await pool.query(
+      const { rows } = await _pool.query(
         "SELECT user_id, name, username, role, is_active FROM users WHERE role = 'STUDENT' AND is_active = TRUE ORDER BY name ASC"
       );
       return res.json(rows.map((u) => ({
@@ -662,7 +663,7 @@ exports.getReports = async (req, res, next) => {
   if (req.user?.role === 'INSTRUCTOR') {
     try {
       const [subRes, attRes] = await Promise.all([
-        pool.query(
+        _pool.query(
           `SELECT gs.*, g.title AS game_title, g.max_points, u.name AS student_name, u.username, c.title AS classroom_title, c.section
            FROM game_submissions gs
            JOIN games g ON g.game_id = gs.game_id
@@ -672,7 +673,7 @@ exports.getReports = async (req, res, next) => {
            ORDER BY gs.submitted_at DESC`,
           [req.user.userId]
         ),
-        pool.query(
+        _pool.query(
           `SELECT qa.*, q.title AS quiz_title, q.max_points, u.name AS student_name, u.username, c.title AS classroom_title, c.section
            FROM quiz_attempts qa
            JOIN quizzes q ON q.quiz_id = qa.quiz_id

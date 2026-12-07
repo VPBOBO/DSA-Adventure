@@ -2431,6 +2431,9 @@ initSession();
     document.getElementById('role-workspace-subnav')?.remove();
     document.querySelectorAll('.nav-btn[data-tab]').forEach((btn) => { btn.style.display = ''; });
     document.querySelectorAll('section[id^="tab-"], .panel, .card').forEach((el) => { el.style.display = ''; });
+    ['tab-admin', 'tab-admin-classes'].forEach((id) => {
+      document.getElementById(id)?.classList.add('hidden');
+    });
   };
 
   const applyWorkspace = () => {

@@ -73,6 +73,7 @@ class AuthService {
     const cleanUsername = username.trim().toLowerCase();
     const cleanJoinCode = cleanRole === 'STUDENT' && joinCode ? joinCode.trim().toUpperCase() : '';
     const passwordHash = await this.hashPassword(password);
+    const safeRole = ['ADMIN', 'INSTRUCTOR', 'STUDENT'].includes(role) ? role : 'STUDENT';
 
     const client = await pool.connect();
     try {

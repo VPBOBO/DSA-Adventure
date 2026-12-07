@@ -1,3 +1,23 @@
+
+// __dsaRegisterRolePatch: ensure selected #reg-role is always sent during registration
+(function () {
+  const origFetch = window.fetch.bind(window);
+  window.fetch = function (input, init) {
+    const url = typeof input === 'string' ? input : input?.url || '';
+    if (url.includes('/auth/register') && init && typeof init.body === 'string') {
+      try {
+        const parsed = JSON.parse(init.body);
+        const selRole = document.getElementById('reg-role')?.value;
+        if (selRole && !parsed.role) {
+          parsed.role = selRole;
+          init = { ...init, body: JSON.stringify(parsed) };
+        }
+      } catch (_) {}
+    }
+    return origFetch(input, init);
+  };
+})();
+
 function formatAttemptRule(policy) {
   if (policy === 'first') return '1 graded try (exam mode)';
   if (policy === 'latest') return 'Retries allowed (latest score counts)';

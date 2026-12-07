@@ -15,6 +15,7 @@ exports.login = async (req, res, next) => {
 };
 
 exports.register = async (req, res, next) => {
+  const requestedRole = req.body?.role === 'INSTRUCTOR' ? 'INSTRUCTOR' : 'STUDENT';
   try {
     const { name, username, password, role, joinCode } = req.body;
     const { user, token, joinedClass } = await AuthService.registerAccount({

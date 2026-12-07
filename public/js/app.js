@@ -2598,6 +2598,11 @@ initSession();
         setCardVisible('admin-progress-list', false);
         setCardVisible('admin-feedback-list', false);
         setCardVisible('admin-reset-activity-btn', false);
+        setCardVisible('admin-clean-slate-btn', false);
+        document.querySelectorAll('#tab-admin .two-col, #tab-admin-classes .two-col').forEach((grid) => {
+          const hasVisibleChild = Array.from(grid.children).some((ch) => ch.style.display !== 'none');
+          grid.style.display = hasVisibleChild ? '' : 'none';
+        });
       } else {
         const isUsers = viewId === 'adm-users';
         const isCurr = viewId === 'adm-curriculum';
@@ -2623,6 +2628,13 @@ initSession();
         // 3. Feedback & Maintenance
         setCardVisible('admin-feedback-list', isMaint);
         setCardVisible('admin-reset-activity-btn', isMaint);
+        setCardVisible('admin-clean-slate-btn', isMaint);
+
+        // Collapse any two-col wrapper whose child cards are all hidden on the active sub-tab
+        document.querySelectorAll('#tab-admin .two-col, #tab-admin-classes .two-col').forEach((grid) => {
+          const hasVisibleChild = Array.from(grid.children).some((ch) => ch.style.display !== 'none');
+          grid.style.display = hasVisibleChild ? '' : 'none';
+        });
 
         // Hide Classroom Gradebook & Submission grading cards from System Admin
         const hub = document.getElementById('multi-class-hub');

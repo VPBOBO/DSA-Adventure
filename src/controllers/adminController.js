@@ -80,13 +80,16 @@ exports.exportClassroomGradebookCsv = async (req, res, next) => {
 // Games (classroom and practice)
 exports.listGames = async (req, res, next) => {
   try {
+    const isInstructor = req.user?.role === 'INSTRUCTOR';
     const { rows } = await _pool.query(
       `SELECT g.*, c.title AS classroom_title, c.join_code, t.title AS topic_title,
               (SELECT COUNT(*)::int FROM game_submissions gs WHERE gs.game_id = g.game_id AND gs.is_correct = TRUE) AS clear_count
        FROM games g
        LEFT JOIN classrooms c ON c.classroom_id = g.classroom_id
        JOIN topics t ON t.topic_id = g.topic_id
-       ORDER BY g.game_id DESC`
+       ${isInstructor ? "WHERE g.mode = 'classroom' AND c.instructor_id = $1" : ''}
+       ORDER BY g.game_id DESC`,
+      isInstructor ? [req.user.userId] : []
     );
     res.json(rows);
   } catch (err) {
@@ -151,6 +154,8 @@ exports.updateUser = async (req, res, next) => {
   try {
     const userId = Number(req.params.userId);
     const { name, role, isActive } = req.body;
+    const upperRole = role ? String(role).trim().toUpperCase() : null;
+    const cleanRole = upperRole && ['ADMIN', 'INSTRUCTOR', 'STUDENT'].includes(upperRole) ? upperRole : null;
     const { rows } = await _pool.query(
       `UPDATE users
        SET name = COALESCE($1, name),
@@ -158,7 +163,7 @@ exports.updateUser = async (req, res, next) => {
            is_active = COALESCE($3, is_active)
        WHERE user_id = $4
        RETURNING user_id, name, username, role, is_active`,
-      [name ?? null, role ?? null, typeof isActive === 'boolean' ? isActive : null, userId]
+      [name ?? null, cleanRole, typeof isActive === 'boolean' ? isActive : null, userId]
     );
     if (rows.length === 0) return res.status(404).json({ error: 'User not found.' });
     res.json(rows[0]);
@@ -571,13 +576,11 @@ exports.listClassrooms = async (req, res, next) => {
         [req.user.userId]
       );
       return res.json(rows.map((r) => ({
+        ...r,
         classroomId: r.classroom_id,
         instructorId: r.instructor_id,
         instructorName: r.instructor_name,
-        title: r.title,
-        section: r.section,
         joinCode: r.join_code,
-        description: r.description,
         missionWeight: r.mission_weight,
         quizWeight: r.quiz_weight,
         studentCount: r.student_count,
@@ -658,8 +661,8 @@ exports.listUsers = async (req, res, next) => {
   return _origListUsers(req, res, next);
 };
 
-const _origGetReports = exports.getReports;
-exports.getReports = async (req, res, next) => {
+const _origGetReports = exports.getOverviewReports;
+exports.getOverviewReports = async (req, res, next) => {
   if (req.user?.role === 'INSTRUCTOR') {
     try {
       const [subRes, attRes] = await Promise.all([
@@ -687,6 +690,7 @@ exports.getReports = async (req, res, next) => {
       return res.json({
         studentProgress: [],
         gameSubmissions: subRes.rows,
+        attempts: attRes.rows,
         quizAttempts: attRes.rows,
         feedback: [],
       });

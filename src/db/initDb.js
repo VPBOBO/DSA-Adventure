@@ -52,7 +52,7 @@ async function initDatabase() {
 
     const adminRes = await client.query(
       `INSERT INTO users (name, username, password_hash, role, is_active, adventure_points, classroom_points)
-       VALUES ('Instructor Admin', 'admin', $1, 'ADMIN', TRUE, 0, 0)
+       VALUES ('Admin', 'admin', $1, 'ADMIN', TRUE, 0, 0)
        RETURNING user_id, username, role`,
       [adminHash]
     );

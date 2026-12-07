@@ -157,14 +157,15 @@ class ClassroomService {
     const rows = studentsRes.rows.map((student) => {
       let missionEarned = 0;
       let missionsCompleted = 0;
+      let missionsAttempted = 0;
 
       for (const g of games) {
         const attempts = gameSubsRes.rows.filter(
           (s) => s.user_id === student.user_id && s.game_id === g.game_id
         );
         if (attempts.length > 0) {
+          missionsAttempted++;
           const effectivePctOrPts = this.selectEffectiveScore(attempts, g.grading_policy);
-          // Game score is stored on 0..max_points scale
           missionEarned += Math.min(Number(g.max_points), Math.max(0, effectivePctOrPts));
           if (attempts.some((a) => a.is_correct || (a.instructor_override_score !== null && a.instructor_override_score > 0))) {
             missionsCompleted++;
@@ -174,14 +175,15 @@ class ClassroomService {
 
       let quizEarned = 0;
       let quizzesCompleted = 0;
+      let quizzesAttempted = 0;
 
       for (const q of quizzes) {
         const attempts = quizAttemptsRes.rows.filter(
           (a) => a.user_id === student.user_id && a.quiz_id === q.quiz_id
         );
         if (attempts.length > 0) {
+          quizzesAttempted++;
           const effectivePct = this.selectEffectiveScore(attempts, q.grading_policy);
-          // Quiz score is stored as percentage 0..100, scale to quiz.max_points
           const scaledPts = (Math.min(100, Math.max(0, effectivePct)) / 100) * Number(q.max_points || 100);
           quizEarned += scaledPts;
           quizzesCompleted++;
@@ -210,11 +212,13 @@ class ClassroomService {
         username: student.username,
         classroomPoints: Number(student.classroom_points) || 0,
         missionsCompleted,
+        missionsAttempted,
         totalMissions: games.length,
         missionPointsEarned: Math.round(missionEarned),
         missionPointsPossible: totalMissionPossible,
         missionGradePct,
         quizzesCompleted,
+        quizzesAttempted,
         totalQuizzes: quizzes.length,
         quizPointsEarned: Math.round(quizEarned),
         quizPointsPossible: totalQuizPossible,
@@ -234,6 +238,8 @@ class ClassroomService {
         missionWeight: Number(cls.mission_weight),
         quizWeight: Number(cls.quiz_weight),
       },
+      games,
+      quizzes,
       students: rows,
     };
   }
@@ -319,24 +325,100 @@ class ClassroomService {
       [userId]
     );
 
-    const enriched = [];
-    for (const row of rows) {
-      const gb = await this.getClassroomGradebook(row.classroom_id);
-      const myRecord = gb.students.find((s) => s.studentId === userId) || {
-        missionGradePct: 0,
-        quizGradePct: 0,
-        overallGradePct: 0,
-        missionsCompleted: 0,
-        totalMissions: row.game_count,
-        quizzesCompleted: 0,
-        totalQuizzes: row.quiz_count,
-      };
-      enriched.push({
+    if (rows.length === 0) return [];
+
+    const classIds = rows.map((r) => r.classroom_id);
+    const [gamesRes, quizzesRes, gameSubsRes, quizAttemptsRes] = await Promise.all([
+      pool.query(
+        `SELECT game_id, classroom_id, max_points, grading_policy
+         FROM games
+         WHERE classroom_id = ANY($1::int[]) AND mode = 'classroom'
+         ORDER BY game_id ASC`,
+        [classIds]
+      ),
+      pool.query(
+        `SELECT quiz_id, classroom_id, max_points, grading_policy
+         FROM quizzes
+         WHERE classroom_id = ANY($1::int[]) AND mode = 'classroom'
+         ORDER BY quiz_id ASC`,
+        [classIds]
+      ),
+      pool.query(
+        `SELECT submission_id, game_id, classroom_id, score, is_correct, instructor_override_score
+         FROM game_submissions
+         WHERE classroom_id = ANY($1::int[]) AND user_id = $2 AND mode = 'classroom'
+         ORDER BY submitted_at ASC, submission_id ASC`,
+        [classIds, userId]
+      ),
+      pool.query(
+        `SELECT attempt_id, quiz_id, classroom_id, score, instructor_override_score
+         FROM quiz_attempts
+         WHERE classroom_id = ANY($1::int[]) AND user_id = $2 AND mode = 'classroom'
+         ORDER BY date_taken ASC, attempt_id ASC`,
+        [classIds, userId]
+      ),
+    ]);
+
+    return rows.map((row) => {
+      const games = gamesRes.rows.filter((g) => g.classroom_id === row.classroom_id);
+      const quizzes = quizzesRes.rows.filter((q) => q.classroom_id === row.classroom_id);
+      const totalMissionPossible = games.reduce((sum, g) => sum + Number(g.max_points || 100), 0);
+      const totalQuizPossible = quizzes.reduce((sum, q) => sum + Number(q.max_points || 100), 0);
+
+      let missionEarned = 0;
+      let missionsCompleted = 0;
+      for (const g of games) {
+        const attempts = gameSubsRes.rows.filter((s) => s.game_id === g.game_id);
+        if (attempts.length > 0) {
+          const effectivePts = this.selectEffectiveScore(attempts, g.grading_policy);
+          missionEarned += Math.min(Number(g.max_points), Math.max(0, effectivePts));
+          if (attempts.some((a) => a.is_correct || (a.instructor_override_score !== null && a.instructor_override_score > 0))) {
+            missionsCompleted++;
+          }
+        }
+      }
+
+      let quizEarned = 0;
+      let quizzesCompleted = 0;
+      for (const q of quizzes) {
+        const attempts = quizAttemptsRes.rows.filter((a) => a.quiz_id === q.quiz_id);
+        if (attempts.length > 0) {
+          const effectivePct = this.selectEffectiveScore(attempts, q.grading_policy);
+          const scaledPts = (Math.min(100, Math.max(0, effectivePct)) / 100) * Number(q.max_points || 100);
+          quizEarned += scaledPts;
+          quizzesCompleted++;
+        }
+      }
+
+      const missionGradePct =
+        totalMissionPossible > 0 ? Number(((missionEarned / totalMissionPossible) * 100).toFixed(1)) : 0;
+      const quizGradePct =
+        totalQuizPossible > 0 ? Number(((quizEarned / totalQuizPossible) * 100).toFixed(1)) : 0;
+
+      let overallGradePct = 0;
+      if (totalMissionPossible > 0 && totalQuizPossible > 0) {
+        const mW = Number(row.mission_weight);
+        const qW = Number(row.quiz_weight);
+        overallGradePct = Number(((missionGradePct * mW + quizGradePct * qW) / (mW + qW)).toFixed(1));
+      } else if (totalMissionPossible > 0) {
+        overallGradePct = missionGradePct;
+      } else if (totalQuizPossible > 0) {
+        overallGradePct = quizGradePct;
+      }
+
+      return {
         ...row,
-        gradeSummary: myRecord,
-      });
-    }
-    return enriched;
+        gradeSummary: {
+          missionGradePct,
+          quizGradePct,
+          overallGradePct,
+          missionsCompleted,
+          totalMissions: games.length,
+          quizzesCompleted,
+          totalQuizzes: quizzes.length,
+        },
+      };
+    });
   }
 
   static async getAllClassesForInstructor() {
@@ -364,20 +446,11 @@ ClassroomService.getClassroomGradebook = async function (classroomId) {
   const qWeight = Number(gb.classroom?.quizWeight ?? gb.classroom?.quiz_weight ?? 50);
 
   list.forEach((s) => {
-    const mAvg = s.missionAverage ?? s.missionAvg ?? null;
-    const qAvg = s.quizAverage ?? s.quizAvg ?? null;
+    const hasAnyAttempt = Number(s.missionsAttempted || 0) > 0 || Number(s.quizzesAttempted || 0) > 0;
     let fixedOverall = null;
 
-    if (!hasMissions && !hasQuizzes) {
-      fixedOverall = null;
-    } else if (hasMissions && !hasQuizzes) {
-      fixedOverall = mAvg !== null ? Number(Number(mAvg).toFixed(1)) : 0;
-    } else if (!hasMissions && hasQuizzes) {
-      fixedOverall = qAvg !== null ? Number(Number(qAvg).toFixed(1)) : 0;
-    } else if (mWeight + qWeight > 0) {
-      const mVal = mAvg !== null ? Number(mAvg) : 0;
-      const qVal = qAvg !== null ? Number(qAvg) : 0;
-      fixedOverall = Number((((mVal * mWeight) + (qVal * qWeight)) / (mWeight + qWeight)).toFixed(1));
+    if ((hasMissions || hasQuizzes) && hasAnyAttempt) {
+      fixedOverall = Number(Number(s.overallGradePct ?? 0).toFixed(1));
     }
 
     if (s.overallGrade !== undefined) s.overallGrade = fixedOverall;

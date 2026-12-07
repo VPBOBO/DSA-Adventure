@@ -114,9 +114,9 @@ document.getElementById('login-form').addEventListener('submit', async (e) => {
 });
 
 document.getElementById('reg-role').addEventListener('change', (e) => {
-  const isAdmin = e.target.value === 'ADMIN';
-  document.getElementById('reg-joincode-wrap').classList.toggle('hidden', isAdmin);
-  document.getElementById('reg-submit-btn').textContent = isAdmin
+  const isStaff = e.target.value === 'INSTRUCTOR' || e.target.value === 'ADMIN';
+  document.getElementById('reg-joincode-wrap').classList.toggle('hidden', isStaff);
+  document.getElementById('reg-submit-btn').textContent = isStaff
     ? 'Create Instructor Account'
     : 'Create Student Account';
 });
@@ -177,7 +177,11 @@ function enterApp() {
   document.getElementById('login-view').classList.add('hidden');
   document.getElementById('app-shell').classList.remove('hidden');
   document.getElementById('role-pill').textContent =
-    state.user.role === 'ADMIN' ? 'INSTRUCTOR / ADMIN' : 'STUDENT';
+    state.user.role === 'ADMIN'
+      ? 'SYSTEM ADMIN'
+      : state.user.role === 'INSTRUCTOR'
+      ? 'INSTRUCTOR'
+      : 'STUDENT';
   document.getElementById('user-display').textContent = state.user.name;
 
   buildNavTabs();
@@ -201,7 +205,7 @@ function enterApp() {
 function buildNavTabs() {
   const nav = document.getElementById('nav-tabs');
   const tabs =
-    state.user.role === 'ADMIN'
+    state.user.role === 'ADMIN' || state.user.role === 'INSTRUCTOR'
       ? [
           { id: 'admin-classes', label: 'Classrooms & Gradebook' },
           { id: 'admin', label: 'Submissions & Users' },
@@ -404,6 +408,257 @@ async function openClassLeaderboard(classroomId) {
   }
 }
 
+function renderStudentClassroomFilteredView() {
+  const esc =
+    typeof escapeHtml === 'function'
+      ? escapeHtml
+      : (v) =>
+          String(v ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+
+  const data = state.studentClassData || { classes: [], games: [], classQuizzes: [] };
+  const filter = state.studentClassFilter || { classroomId: 'ALL', search: '', status: 'ALL' };
+  const { classes, games, classQuizzes } = data;
+
+  const classGrid = document.getElementById('student-classes-grid');
+  if (!classGrid) return;
+
+  // Inject filter bar once above #student-classes-grid
+  let filterBar = document.getElementById('student-multi-class-bar');
+  if (!filterBar) {
+    filterBar = document.createElement('div');
+    filterBar.id = 'student-multi-class-bar';
+    filterBar.className = 'panel';
+    filterBar.style.cssText = 'margin-bottom:1rem; padding:0.85rem 1rem;';
+    filterBar.innerHTML = `
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.6rem;">
+        <div>
+          <strong id="student-enrolled-summary">Enrolled Classrooms</strong>
+          <span class="muted" style="margin-left:0.5rem; font-size:0.84rem;">Click a classroom card or select a section to filter missions &amp; quizzes</span>
+        </div>
+        <div class="inline-controls" style="flex-wrap:wrap; gap:0.5rem;">
+          <input type="text" id="student-class-search" placeholder="Search course, section, or code..." style="min-width:200px;" />
+          <select id="student-class-select" style="min-width:210px;">
+            <option value="ALL">All Enrolled Classrooms</option>
+          </select>
+          <select id="student-work-status">
+            <option value="ALL">All Assignments</option>
+            <option value="PENDING">Pending / Unsubmitted</option>
+            <option value="COMPLETED">Completed Only</option>
+          </select>
+          <button type="button" id="student-class-reset-btn" class="btn btn-ghost btn-sm hidden">Show All</button>
+        </div>
+      </div>
+    `;
+    classGrid.parentElement?.insertBefore(filterBar, classGrid);
+
+    document.getElementById('student-class-search')?.addEventListener('input', (e) => {
+      state.studentClassFilter.search = e.target.value;
+      renderStudentClassroomFilteredView();
+    });
+    document.getElementById('student-class-select')?.addEventListener('change', (e) => {
+      state.studentClassFilter.classroomId = e.target.value;
+      renderStudentClassroomFilteredView();
+    });
+    document.getElementById('student-work-status')?.addEventListener('change', (e) => {
+      state.studentClassFilter.status = e.target.value;
+      renderStudentClassroomFilteredView();
+    });
+    document.getElementById('student-class-reset-btn')?.addEventListener('click', () => {
+      state.studentClassFilter = { classroomId: 'ALL', search: '', status: 'ALL' };
+      const sInp = document.getElementById('student-class-search');
+      const cSel = document.getElementById('student-class-select');
+      const wSel = document.getElementById('student-work-status');
+      if (sInp) sInp.value = '';
+      if (cSel) cSel.value = 'ALL';
+      if (wSel) wSel.value = 'ALL';
+      renderStudentClassroomFilteredView();
+    });
+  }
+
+  filterBar.style.display = classes.length === 0 ? 'none' : '';
+  if (filter.classroomId !== 'ALL' && !classes.some((c) => String(c.classroom_id) === String(filter.classroomId))) {
+    filter.classroomId = 'ALL';
+  }
+
+  const summaryEl = document.getElementById('student-enrolled-summary');
+  if (summaryEl) {
+    summaryEl.textContent = `Enrolled Classrooms (${classes.length})`;
+  }
+
+  const classSelect = document.getElementById('student-class-select');
+  if (classSelect) {
+    classSelect.innerHTML =
+      `<option value="ALL">All Enrolled Classrooms (${classes.length})</option>` +
+      classes
+        .map((c) => `<option value="${c.classroom_id}">${esc(c.title)} (${esc(c.section)})</option>`)
+        .join('');
+    classSelect.value = String(filter.classroomId);
+  }
+
+  const resetBtn = document.getElementById('student-class-reset-btn');
+  if (resetBtn) {
+    const isFiltered = filter.classroomId !== 'ALL' || filter.search.trim() !== '' || filter.status !== 'ALL';
+    resetBtn.classList.toggle('hidden', !isFiltered);
+  }
+
+  const q = filter.search.trim().toLowerCase();
+  const visibleClasses = classes.filter(
+    (c) =>
+      !q ||
+      `${c.title} ${c.section} ${c.join_code} ${c.instructor_name}`.toLowerCase().includes(q)
+  );
+
+  classGrid.innerHTML =
+    classes.length === 0
+      ? '<p class="muted">You have not joined any classrooms yet. Enter a class code above.</p>'
+      : visibleClasses.length === 0
+      ? '<p class="muted">No enrolled classrooms match your search.</p>'
+      : visibleClasses
+          .map((c) => {
+            const gs = c.gradeSummary || { missionGradePct: 0, quizGradePct: 0, overallGradePct: 0 };
+            const isFocused = String(filter.classroomId) === String(c.classroom_id);
+            return `
+          <div class="class-card" data-focus-class="${c.classroom_id}" style="cursor:pointer; border:${isFocused ? '2px solid var(--primary)' : ''};">
+            <div>
+              <div class="inline-controls" style="justify-content:space-between;">
+                <div><span class="pill">${esc(c.section)}</span> <code>${esc(c.join_code)}</code></div>
+                <span class="pill pill-warn">${c.classroom_points} Class XP</span>
+              </div>
+              <h3 style="margin-top:0.45rem;">${esc(c.title)}</h3>
+              <p class="muted">${esc(c.description || '')}</p>
+            </div>
+            <div class="grade-box">
+              <div>
+                <div class="muted" style="font-size:0.78rem;">Current Course Grade (${c.mission_weight}% Missions / ${c.quiz_weight}% Quizzes)</div>
+                <strong style="font-size:1.1rem;color:var(--secondary);">${gs.overallGradePct}%</strong>
+                <span class="muted" style="font-size:0.8rem;"> (Missions: ${gs.missionGradePct}% • Quizzes: ${gs.quizGradePct}%)</span>
+              </div>
+              <button type="button" class="btn btn-ghost btn-sm view-class-lb-btn" data-id="${c.classroom_id}">Class Standings</button>
+            </div>
+            <div class="muted">Instructor: <strong>${esc(c.instructor_name)}</strong> • ${c.game_count} mission(s) • ${c.quiz_count} quiz(zes)</div>
+          </div>`;
+          })
+          .join('');
+
+  classGrid.querySelectorAll('.view-class-lb-btn').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      openClassLeaderboard(Number(btn.dataset.id));
+    });
+  });
+
+  classGrid.querySelectorAll('[data-focus-class]').forEach((card) => {
+    card.addEventListener('click', () => {
+      const cid = card.getAttribute('data-focus-class');
+      state.studentClassFilter.classroomId = String(state.studentClassFilter.classroomId) === String(cid) ? 'ALL' : cid;
+      renderStudentClassroomFilteredView();
+    });
+  });
+
+  const matchingClassIds = new Set(visibleClasses.map((c) => String(c.classroom_id)));
+  const matchesSectionAndStatus = (itemClassId, isDone) => {
+    const cid = String(itemClassId);
+    if (filter.classroomId !== 'ALL' && cid !== String(filter.classroomId)) return false;
+    if (q && !matchingClassIds.has(cid)) return false;
+    if (filter.status === 'PENDING' && isDone) return false;
+    if (filter.status === 'COMPLETED' && !isDone) return false;
+    return true;
+  };
+
+  const filteredGames = games.filter((g) => matchesSectionAndStatus(g.classroomId, Boolean(g.completed)));
+  const gamesList = document.getElementById('student-games-list');
+  const gamesHeader = gamesList?.parentElement?.querySelector('.panel-header h3');
+  if (gamesHeader) {
+    gamesHeader.textContent =
+      filteredGames.length === games.length
+        ? `Assigned Missions (${games.length})`
+        : `Assigned Missions (${filteredGames.length} of ${games.length})`;
+  }
+
+  gamesList.innerHTML =
+    games.length === 0
+      ? '<p class="muted">No missions assigned yet.</p>'
+      : filteredGames.length === 0
+      ? '<p class="muted">No missions match the selected classroom or status filter.</p>'
+      : filteredGames
+          .map(
+            (g) => `
+          <div class="list-item">
+            <div style="flex:1;">
+              <div>
+                <span class="pill ${g.completed ? '' : 'pill-warn'}">${
+              g.completed ? `SCORE: ${g.bestScore}/${g.maxPoints}` : `UNSUBMITTED (${g.maxPoints} pts)`
+            }</span>
+                <span class="muted" style="margin-left:0.4rem;">${esc(g.classroomTitle)} • Policy: <code>${esc(g.gradingPolicy)}</code> • +${g.pointsReward} Class XP</span>
+              </div>
+              <h4 style="margin-top:0.4rem;">${esc(g.title)}</h4>
+              <p class="muted">${esc(g.promptText)}</p>
+              ${
+                g.instructorNote
+                  ? `<div class="instructor-note"><strong>Instructor Note:</strong> ${esc(g.instructorNote)}</div>`
+                  : ''
+              }
+            </div>
+            <button class="btn btn-primary btn-sm play-game-btn" data-id="${g.gameId}">
+              ${g.completed ? 'Retry Mission' : 'Start Mission'}
+            </button>
+          </div>`
+          )
+          .join('');
+
+  gamesList.querySelectorAll('.play-game-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const gameObj = games.find((item) => item.gameId === Number(btn.dataset.id));
+      if (gameObj) openGameArena(gameObj, 'classroom');
+    });
+  });
+
+  const filteredQuizzes = classQuizzes.filter((qz) => matchesSectionAndStatus(qz.classroom_id, qz.best_score !== null));
+  const cQuizzesEl = document.getElementById('student-class-quizzes-list');
+  const quizzesHeader = cQuizzesEl?.parentElement?.querySelector('.panel-header h3');
+  if (quizzesHeader) {
+    quizzesHeader.textContent =
+      filteredQuizzes.length === classQuizzes.length
+        ? `Assigned Quizzes (${classQuizzes.length})`
+        : `Assigned Quizzes (${filteredQuizzes.length} of ${classQuizzes.length})`;
+  }
+
+  cQuizzesEl.innerHTML =
+    classQuizzes.length === 0
+      ? '<p class="muted">No quizzes assigned yet.</p>'
+      : filteredQuizzes.length === 0
+      ? '<p class="muted">No quizzes match the selected classroom or status filter.</p>'
+      : filteredQuizzes
+          .map(
+            (qz) => `
+          <div class="list-item">
+            <div style="flex:1;">
+              <div>
+                <span class="pill ${qz.best_score !== null ? '' : 'pill-warn'}">${
+              qz.best_score !== null ? `SCORE: ${qz.best_score}%` : `UNATTEMPTED (${qz.max_points} pts)`
+            }</span>
+                <span class="muted" style="margin-left:0.4rem;">${esc(qz.classroom_title)} • Policy: <code>${esc(qz.grading_policy)}</code> • ${qz.question_count} Qs</span>
+              </div>
+              <h4 style="margin-top:0.4rem;">${esc(qz.title)}</h4>
+              <div class="muted">Topic: ${esc(qz.topic_title)}</div>
+              ${
+                qz.latest_instructor_note
+                  ? `<div class="instructor-note"><strong>Instructor Note:</strong> ${esc(qz.latest_instructor_note)}</div>`
+                  : ''
+              }
+            </div>
+            <button class="btn btn-secondary btn-sm start-class-quiz-btn" data-id="${qz.quiz_id}">
+              ${qz.best_score !== null ? 'Retake Quiz' : 'Start Quiz'}
+            </button>
+          </div>`
+          )
+          .join('');
+
+  cQuizzesEl.querySelectorAll('.start-class-quiz-btn').forEach((btn) => {
+    btn.addEventListener('click', () => startClassQuiz(Number(btn.dataset.id)));
+  });
+}
+
 async function loadStudentClassroomAndGames() {
   try {
     const [classes, games, classQuizzes] = await Promise.all([
@@ -412,110 +667,11 @@ async function loadStudentClassroomAndGames() {
       api('/quizzes?mode=classroom'),
     ]);
 
-    const classGrid = document.getElementById('student-classes-grid');
-    classGrid.innerHTML =
-      classes.length === 0
-        ? '<p class="muted">You have not joined any classrooms yet. Enter a class code above.</p>'
-        : classes
-            .map((c) => {
-              const gs = c.gradeSummary || { missionGradePct: 0, quizGradePct: 0, overallGradePct: 0 };
-              return `
-            <div class="class-card">
-              <div>
-                <div class="inline-controls" style="justify-content:space-between;">
-                  <div><span class="pill">${c.section}</span> <code>${c.join_code}</code></div>
-                  <span class="pill pill-warn">${c.classroom_points} Class XP</span>
-                </div>
-                <h3 style="margin-top:0.45rem;">${c.title}</h3>
-                <p class="muted">${c.description || ''}</p>
-              </div>
-              <div class="grade-box">
-                <div>
-                  <div class="muted" style="font-size:0.78rem;">Current Course Grade (${c.mission_weight}% Missions / ${c.quiz_weight}% Quizzes)</div>
-                  <strong style="font-size:1.1rem;color:var(--secondary);">${gs.overallGradePct}%</strong>
-                  <span class="muted" style="font-size:0.8rem;"> (Missions: ${gs.missionGradePct}% • Quizzes: ${gs.quizGradePct}%)</span>
-                </div>
-                <button type="button" class="btn btn-ghost btn-sm view-class-lb-btn" data-id="${c.classroom_id}">Class Standings</button>
-              </div>
-              <div class="muted">Instructor: <strong>${c.instructor_name}</strong> • ${c.game_count} mission(s) • ${c.quiz_count} quiz(zes)</div>
-            </div>`;
-            })
-            .join('');
-
-    classGrid.querySelectorAll('.view-class-lb-btn').forEach((btn) => {
-      btn.addEventListener('click', () => openClassLeaderboard(Number(btn.dataset.id)));
-    });
-
-    const gamesList = document.getElementById('student-games-list');
-    gamesList.innerHTML =
-      games.length === 0
-        ? '<p class="muted">No missions assigned yet.</p>'
-        : games
-            .map(
-              (g) => `
-            <div class="list-item">
-              <div style="flex:1;">
-                <div>
-                  <span class="pill ${g.completed ? '' : 'pill-warn'}">${
-                g.completed ? `SCORE: ${g.bestScore}/${g.maxPoints}` : `UNSUBMITTED (${g.maxPoints} pts)`
-              }</span>
-                  <span class="muted" style="margin-left:0.4rem;">${g.classroomTitle} • Policy: <code>${g.gradingPolicy}</code> • +${g.pointsReward} Class XP</span>
-                </div>
-                <h4 style="margin-top:0.4rem;">${g.title}</h4>
-                <p class="muted">${g.promptText}</p>
-                ${
-                  g.instructorNote
-                    ? `<div class="instructor-note"><strong>Instructor Note:</strong> ${g.instructorNote}</div>`
-                    : ''
-                }
-              </div>
-              <button class="btn btn-primary btn-sm play-game-btn" data-id="${g.gameId}">
-                ${g.completed ? 'Retry Mission' : 'Start Mission'}
-              </button>
-            </div>`
-            )
-            .join('');
-
-    gamesList.querySelectorAll('.play-game-btn').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const gameObj = games.find((item) => item.gameId === Number(btn.dataset.id));
-        if (gameObj) openGameArena(gameObj, 'classroom');
-      });
-    });
-
-    const cQuizzesEl = document.getElementById('student-class-quizzes-list');
-    cQuizzesEl.innerHTML =
-      classQuizzes.length === 0
-        ? '<p class="muted">No quizzes assigned yet.</p>'
-        : classQuizzes
-            .map(
-              (q) => `
-            <div class="list-item">
-              <div style="flex:1;">
-                <div>
-                  <span class="pill ${q.best_score !== null ? '' : 'pill-warn'}">${
-                q.best_score !== null ? `SCORE: ${q.best_score}%` : `UNATTEMPTED (${q.max_points} pts)`
-              }</span>
-                  <span class="muted" style="margin-left:0.4rem;">${q.classroom_title} • Policy: <code>${q.grading_policy}</code> • ${q.question_count} Qs</span>
-                </div>
-                <h4 style="margin-top:0.4rem;">${q.title}</h4>
-                <div class="muted">Topic: ${q.topic_title}</div>
-                ${
-                  q.latest_instructor_note
-                    ? `<div class="instructor-note"><strong>Instructor Note:</strong> ${q.latest_instructor_note}</div>`
-                    : ''
-                }
-              </div>
-              <button class="btn btn-secondary btn-sm start-class-quiz-btn" data-id="${q.quiz_id}">
-                ${q.best_score !== null ? 'Retake Quiz' : 'Start Quiz'}
-              </button>
-            </div>`
-            )
-            .join('');
-
-    cQuizzesEl.querySelectorAll('.start-class-quiz-btn').forEach((btn) => {
-      btn.addEventListener('click', () => startClassQuiz(Number(btn.dataset.id)));
-    });
+    state.studentClassData = { classes, games, classQuizzes };
+    if (!state.studentClassFilter) {
+      state.studentClassFilter = { classroomId: 'ALL', search: '', status: 'ALL' };
+    }
+    renderStudentClassroomFilteredView();
   } catch (err) {
     showToast(err.message);
   }
@@ -1478,6 +1634,10 @@ async function loadAdminConsole() {
 
     document.querySelectorAll('.edit-topic-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
+        const topicForm = document.getElementById('admin-topic-form');
+        const topicToggle = document.getElementById('admin-topic-form-toggle');
+        if (topicForm) topicForm.style.display = '';
+        if (topicToggle) topicToggle.textContent = 'Hide Form';
         document.getElementById('edit-topic-id').value = btn.dataset.id;
         document.getElementById('admin-topic-title').value = btn.dataset.title;
         document.getElementById('admin-topic-desc').value = btn.dataset.desc;
@@ -1498,12 +1658,18 @@ async function loadAdminConsole() {
       });
     });
 
-    // Quizzes
-    document.getElementById('admin-question-quiz').innerHTML = quizzes
+    // Quizzes (scope to Instructor's own classrooms when role === INSTRUCTOR)
+    const ownedClassIds = new Set(classes.map((c) => Number(c.classroom_id ?? c.classroomId)));
+    const scopedQuizzes =
+      state.user?.role === 'INSTRUCTOR'
+        ? quizzes.filter((q) => q.mode === 'classroom' && ownedClassIds.has(Number(q.classroom_id)))
+        : quizzes;
+
+    document.getElementById('admin-question-quiz').innerHTML = scopedQuizzes
       .map((q) => `<option value="${q.quiz_id}">${q.title} (${q.mode})</option>`)
       .join('');
 
-    document.getElementById('admin-quizzes-list').innerHTML = quizzes
+    document.getElementById('admin-quizzes-list').innerHTML = scopedQuizzes
       .map(
         (q) => `
         <div class="list-item">
@@ -1533,19 +1699,46 @@ async function loadAdminConsole() {
 
     // Users
     document.getElementById('admin-users-list').innerHTML = users
-      .map(
-        (u) => `
+      .map((u) => {
+        const uid = u.user_id ?? u.userId;
+        const active = u.is_active ?? u.isActive;
+        const roleLabel =
+          u.role === 'ADMIN' ? 'SYSTEM ADMIN' : u.role === 'INSTRUCTOR' ? 'INSTRUCTOR' : 'STUDENT';
+        return `
         <div class="list-item">
           <div>
-            <strong>${u.name}</strong> (<code>${u.username}</code>) • <span class="pill">${u.role}</span>
-            <div class="muted">Status: ${u.is_active ? 'Active' : 'Inactive'}</div>
+            <strong>${escapeHtml(u.name)}</strong> (<code>${escapeHtml(u.username)}</code>) • <span class="pill ${u.role === 'INSTRUCTOR' ? 'pill-purple' : ''}">${roleLabel}</span>
+            <div class="muted">Status: ${active ? 'Active' : 'Inactive'}</div>
           </div>
-          <button class="btn btn-ghost btn-sm toggle-user-btn" data-id="${u.user_id}" data-active="${u.is_active}">
-            ${u.is_active ? 'Deactivate' : 'Activate'}
-          </button>
-        </div>`
-      )
+          <div class="inline-controls">
+            <select class="change-user-role-select" data-id="${uid}" aria-label="Role for ${escapeHtml(u.username)}">
+              <option value="STUDENT" ${u.role === 'STUDENT' ? 'selected' : ''}>Student</option>
+              <option value="INSTRUCTOR" ${u.role === 'INSTRUCTOR' ? 'selected' : ''}>Instructor</option>
+              <option value="ADMIN" ${u.role === 'ADMIN' ? 'selected' : ''}>System Admin</option>
+            </select>
+            <button class="btn btn-ghost btn-sm toggle-user-btn" data-id="${uid}" data-active="${active}">
+              ${active ? 'Deactivate' : 'Activate'}
+            </button>
+          </div>
+        </div>`;
+      })
       .join('');
+
+    document.querySelectorAll('.change-user-role-select').forEach((sel) => {
+      sel.addEventListener('change', async () => {
+        try {
+          await api(`/admin/users/${sel.dataset.id}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ role: sel.value }),
+          });
+          showToast(`User role updated to ${sel.value}.`);
+          loadAdminConsole();
+        } catch (err) {
+          showToast(err.message);
+          loadAdminConsole();
+        }
+      });
+    });
 
     document.querySelectorAll('.toggle-user-btn').forEach((btn) => {
       btn.addEventListener('click', async () => {
@@ -1563,22 +1756,71 @@ async function loadAdminConsole() {
       });
     });
 
-    // Dual-Track Student Overview
-    document.getElementById('admin-progress-list').innerHTML = reports.studentProgress
-      .map(
-        (s) => `
+    // Platform & User Statistics (System Admin) or Student Overview
+    const progListEl = document.getElementById('admin-progress-list');
+    const progHeading = progListEl?.parentElement?.querySelector('h3');
+    if (state.user?.role === 'ADMIN') {
+      if (progHeading) progHeading.textContent = 'Platform & User Statistics';
+      const studentCount = users.filter((u) => u.role === 'STUDENT').length;
+      const instructorCount = users.filter((u) => u.role === 'INSTRUCTOR').length;
+      const adminCount = users.filter((u) => u.role === 'ADMIN').length;
+      const activeCount = users.filter((u) => (u.is_active ?? u.isActive) !== false).length;
+      const inactiveCount = users.length - activeCount;
+      const practiceGamesCount = games.filter((g) => g.mode === 'adventure').length;
+      const practiceQuizzesCount = quizzes.filter((q) => q.mode === 'adventure').length;
+
+      progListEl.innerHTML = `
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:0.65rem; margin-bottom:0.75rem;">
+          <div class="list-item" style="flex-direction:column; align-items:flex-start;">
+            <small class="muted">Total Accounts</small>
+            <strong style="font-size:1.25rem;">${users.length}</strong>
+            <small class="muted">${activeCount} active · ${inactiveCount} inactive</small>
+          </div>
+          <div class="list-item" style="flex-direction:column; align-items:flex-start;">
+            <small class="muted">Students</small>
+            <strong style="font-size:1.25rem;">${studentCount}</strong>
+            <small class="muted">Role: STUDENT</small>
+          </div>
+          <div class="list-item" style="flex-direction:column; align-items:flex-start;">
+            <small class="muted">Instructors</small>
+            <strong style="font-size:1.25rem;">${instructorCount}</strong>
+            <small class="muted">Role: INSTRUCTOR</small>
+          </div>
+          <div class="list-item" style="flex-direction:column; align-items:flex-start;">
+            <small class="muted">System Admins</small>
+            <strong style="font-size:1.25rem;">${adminCount}</strong>
+            <small class="muted">Role: ADMIN</small>
+          </div>
+        </div>
         <div class="list-item">
           <div>
-            <strong>${s.name}</strong> (<code>${s.username}</code>)
-            <div class="muted">${s.completed_topics} topic(s) completed</div>
+            <strong>Curriculum &amp; Practice Library</strong>
+            <div class="muted">${topics.length} Topic(s) · ${practiceGamesCount} Practice Challenge(s) · ${practiceQuizzesCount} Practice Quiz(zes)</div>
           </div>
-          <div class="inline-controls">
-            <span class="pill">Class: ${s.classroom_points} XP</span>
-            <span class="pill pill-purple">Practice: ${s.adventure_points} XP</span>
-          </div>
-        </div>`
-      )
-      .join('');
+          <span class="pill pill-purple">${classes.length} Active Classroom(s)</span>
+        </div>
+      `;
+    } else {
+      if (progHeading) progHeading.textContent = 'Student Progress';
+      progListEl.innerHTML =
+        reports.studentProgress.length === 0
+          ? '<p class="muted">No student progress recorded yet.</p>'
+          : reports.studentProgress
+              .map(
+                (s) => `
+                <div class="list-item">
+                  <div>
+                    <strong>${escapeHtml(s.name)}</strong> (<code>${escapeHtml(s.username)}</code>)
+                    <div class="muted">${s.completed_topics} topic(s) completed</div>
+                  </div>
+                  <div class="inline-controls">
+                    <span class="pill">Class: ${s.classroom_points} XP</span>
+                    <span class="pill pill-purple">Practice: ${s.adventure_points} XP</span>
+                  </div>
+                </div>`
+              )
+              .join('');
+    }
 
     // Reviewable Game Submissions
     document.getElementById('admin-gamesubs-list').innerHTML =
@@ -1733,9 +1975,10 @@ document.getElementById('admin-class-form').addEventListener('submit', async (e)
 document.getElementById('admin-game-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   try {
+    const selectedGameMode = document.getElementById('admin-game-mode').value;
     const payload = {
-      mode: document.getElementById('admin-game-mode').value,
-      classroomId: Number(document.getElementById('admin-game-class').value),
+      mode: selectedGameMode,
+      classroomId: selectedGameMode === 'classroom' ? Number(document.getElementById('admin-game-class').value) : null,
       topicId: Number(document.getElementById('admin-game-topic').value),
       gradingPolicy: document.getElementById('admin-game-policy').value,
       title: document.getElementById('admin-game-title').value,
@@ -1803,7 +2046,7 @@ document.getElementById('admin-quiz-form').addEventListener('submit', async (e) 
   e.preventDefault();
   try {
     const mode = document.getElementById('admin-quiz-mode').value;
-    const classroomId = Number(document.getElementById('admin-quiz-class').value);
+    const classroomId = mode === 'classroom' ? Number(document.getElementById('admin-quiz-class').value) : null;
     const topicId = Number(document.getElementById('admin-quiz-topic').value);
     const gradingPolicy = document.getElementById('admin-quiz-policy').value;
     const maxPoints = Number(document.getElementById('admin-quiz-maxpts').value);
@@ -1939,35 +2182,34 @@ initSession();
   const makeFormCollapsible = (formId, buttonLabel) => {
     const form = document.getElementById(formId);
     const card = getCardContainer(formId);
-    if (!form || !card || card.dataset.collapsibleReady) return;
-    card.dataset.collapsibleReady = '1';
-
-    const header = card.querySelector('h2, h3, h4');
-    const bodyNodes = Array.from(card.children).filter((ch) => ch !== header);
-    const bodyWrap = document.createElement('div');
-    bodyWrap.style.display = 'none';
-    bodyWrap.style.marginTop = '0.75rem';
-    bodyNodes.forEach((n) => bodyWrap.appendChild(n));
-    card.appendChild(bodyWrap);
+    if (!form || !card || form.dataset.collapsibleReady) return;
+    form.dataset.collapsibleReady = '1';
+    form.style.display = 'none';
 
     const toggle = document.createElement('button');
     toggle.type = 'button';
     toggle.className = 'btn btn-secondary btn-sm';
+    toggle.id = `${formId}-toggle`;
     toggle.textContent = buttonLabel;
 
-    if (header) {
+    const header = card.querySelector('h2, h3, h4');
+    const singleFormInCard = card.querySelectorAll('form').length === 1;
+    if (header && singleFormInCard) {
       header.style.display = 'flex';
       header.style.justifyContent = 'space-between';
       header.style.alignItems = 'center';
       header.style.gap = '0.5rem';
       header.appendChild(toggle);
     } else {
-      card.prepend(toggle);
+      const bar = document.createElement('div');
+      bar.style.cssText = 'display:flex; justify-content:flex-end; margin-bottom:0.5rem;';
+      bar.appendChild(toggle);
+      form.parentElement?.insertBefore(bar, form);
     }
 
     toggle.addEventListener('click', () => {
-      const opening = bodyWrap.style.display === 'none';
-      bodyWrap.style.display = opening ? 'block' : 'none';
+      const opening = form.style.display === 'none';
+      form.style.display = opening ? '' : 'none';
       toggle.textContent = opening ? 'Hide Form' : buttonLabel;
     });
   };
@@ -2160,7 +2402,7 @@ initSession();
           api('/admin/users').catch(() => []),
         ]);
         const students = gb.students || gb.rows || [];
-        const enrolledIds = new Set(students.map((s) => Number(s.userId ?? s.user_id)));
+        const enrolledIds = new Set(students.map((s) => Number(s.studentId ?? s.userId ?? s.user_id)));
 
         const enrollSel = document.getElementById('gb-enroll-student-select');
         if (enrollSel && Array.isArray(allUsers)) {
@@ -2169,7 +2411,7 @@ initSession();
             '<option value="">Select student to enroll or remove...</option>' +
             activeStudents
               .map((s) => {
-                const uid = Number(s.userId ?? s.user_id);
+                const uid = Number(s.studentId ?? s.userId ?? s.user_id);
                 const tag = enrolledIds.has(uid) ? ' [Enrolled]' : '';
                 return `<option value="${uid}">${s.name} (@${s.username})${tag}</option>`;
               })
@@ -2282,7 +2524,7 @@ initSession();
       }
       try {
         const [users, gb] = await Promise.all([api('/admin/users'), api(`/admin/classes/${classroomId}/gradebook`)]);
-        const enrolledIds = new Set((gb.students || gb.rows || []).map((s) => Number(s.userId ?? s.user_id)));
+        const enrolledIds = new Set((gb.students || gb.rows || []).map((s) => Number(s.studentId ?? s.userId ?? s.user_id)));
         const students = (Array.isArray(users) ? users : []).filter(
           (u) => u.role === 'STUDENT' && u.isActive !== false && u.is_active !== false
         );
@@ -2292,7 +2534,7 @@ initSession();
         }
         listEl.innerHTML = students
           .map((s) => {
-            const uid = Number(s.userId ?? s.user_id);
+            const uid = Number(s.studentId ?? s.userId ?? s.user_id);
             const already = enrolledIds.has(uid);
             return `
               <label class="list-item" data-student-label="${(s.name + ' ' + s.username).toLowerCase()}" style="cursor:${already ? 'default' : 'pointer'}; gap:0.5rem; justify-content:flex-start; opacity:${already ? '0.65' : '1'};">
@@ -2449,11 +2691,10 @@ initSession();
     }
 
     const key = `${user.userId || user.username}:${user.role}`;
-    if (activeUserKey === key && document.getElementById('role-workspace-subnav')) return;
-    activeUserKey = key;
-    resetRoleWorkspace();
-
     if (user.role === 'STUDENT') {
+      if (activeUserKey === key) return;
+      activeUserKey = key;
+      resetRoleWorkspace();
       const firstStudentBtn =
         document.querySelector('.nav-btn[data-tab="adventure"]') ||
         Array.from(document.querySelectorAll('.nav-btn[data-tab]')).find(
@@ -2462,6 +2703,10 @@ initSession();
       if (firstStudentBtn) firstStudentBtn.click();
       return;
     }
+
+    if (activeUserKey === key && document.getElementById('role-workspace-subnav')) return;
+    activeUserKey = key;
+    resetRoleWorkspace();
 
     if (user.role !== 'INSTRUCTOR' && user.role !== 'ADMIN') return;
 
@@ -2495,17 +2740,25 @@ initSession();
     initGradebookEnhancements();
     initUserSearchAndSubmissionFilter();
 
-    if (user.role === 'INSTRUCTOR') {
-      ['admin-game-mode', 'admin-quiz-mode'].forEach((id) => {
-        const sel = document.getElementById(id);
-        if (!sel) return;
-        sel.value = 'classroom';
-        sel.dispatchEvent(new Event('change'));
-        Array.from(sel.options).forEach((opt) => {
-          if (opt.value === 'adventure') opt.disabled = true;
+    [
+      { modeId: 'admin-game-mode', wrapId: 'admin-game-class-wrap' },
+      { modeId: 'admin-quiz-mode', wrapId: 'admin-quiz-class-wrap' },
+    ].forEach(({ modeId, wrapId }) => {
+      const sel = document.getElementById(modeId);
+      const wrap = document.getElementById(wrapId);
+      if (!sel) return;
+      if (!sel.dataset.wrapBound) {
+        sel.dataset.wrapBound = '1';
+        sel.addEventListener('change', () => {
+          if (wrap) wrap.style.display = sel.value === 'adventure' ? 'none' : '';
         });
+      }
+      Array.from(sel.options).forEach((opt) => {
+        if (opt.value === 'adventure') opt.disabled = user.role === 'INSTRUCTOR';
       });
-    }
+      sel.value = user.role === 'INSTRUCTOR' ? 'classroom' : 'adventure';
+      sel.dispatchEvent(new Event('change'));
+    });
 
     const subnav = document.createElement('div');
     subnav.id = 'role-workspace-subnav';
@@ -2571,6 +2824,14 @@ initSession();
       });
 
       if (user.role === 'INSTRUCTOR') {
+        const classesHeader = tabAdminClasses?.querySelector('.section-header');
+        if (classesHeader) classesHeader.style.display = '';
+        const classesHeaderTitle = tabAdminClasses?.querySelector('.section-header h2');
+        if (classesHeaderTitle) {
+          classesHeaderTitle.textContent = viewId === 'inst-classes' ? 'Classrooms & Gradebook' : 'Missions & Quizzes';
+        }
+        const adminHeaderTitle = tabAdmin?.querySelector('.section-header h2');
+        if (adminHeaderTitle) adminHeaderTitle.textContent = 'Review Student Submissions';
         const isClasses = viewId === 'inst-classes';
         const isWork = viewId === 'inst-work';
         const isReviews = viewId === 'inst-reviews';
@@ -2613,6 +2874,17 @@ initSession();
 
         if (tabAdminClasses) tabAdminClasses.style.display = isCurr ? 'block' : 'none';
         if (tabAdmin) tabAdmin.style.display = isUsers || isCurr || isMaint ? 'block' : 'none';
+
+        const classesHeader = tabAdminClasses?.querySelector('.section-header');
+        if (classesHeader) classesHeader.style.display = 'none';
+        const adminHeaderTitle = tabAdmin?.querySelector('.section-header h2');
+        if (adminHeaderTitle) {
+          adminHeaderTitle.textContent = isUsers
+            ? 'Users, Roles & Platform Statistics'
+            : isCurr
+            ? 'Curriculum & Practice Library'
+            : 'Feedback & System Maintenance';
+        }
 
         // 1. Users & Roles
         setCardVisible('admin-user-form', isUsers);

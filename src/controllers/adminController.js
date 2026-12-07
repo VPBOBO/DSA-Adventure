@@ -478,3 +478,63 @@ exports.enrollStudentInClassroom = async (req, res, next) => {
     next(err);
   }
 };
+
+exports.getClassroomsOverview = async (req, res, next) => {
+  try {
+    const { rows: classes } = await pool.query(
+      `SELECT c.*, u.name AS instructor_name
+       FROM classrooms c
+       JOIN users u ON u.user_id = c.instructor_id
+       ORDER BY c.classroom_id DESC`
+    );
+
+    const overview = await Promise.all(
+      classes.map(async (c) => {
+        const gb = await ClassroomService.getClassroomGradebook(c.classroom_id);
+        const students = gb.students || gb.rows || [];
+        const graded = students.filter((s) => s.overallGrade !== null && s.overallGrade !== undefined);
+        const classAverage =
+          graded.length > 0
+            ? Number((graded.reduce((sum, s) => sum + Number(s.overallGrade), 0) / graded.length).toFixed(1))
+            : null;
+
+        return {
+          classroomId: c.classroom_id,
+          title: c.title,
+          section: c.section,
+          joinCode: c.join_code,
+          missionWeight: c.mission_weight,
+          quizWeight: c.quiz_weight,
+          instructorName: c.instructor_name,
+          enrolledCount: students.length,
+          gradedCount: graded.length,
+          missionCount: (gb.games || []).length,
+          quizCount: (gb.quizzes || []).length,
+          classAverage,
+          topStudent: graded.length > 0 ? { name: graded[0].name, overallGrade: graded[0].overallGrade } : null,
+        };
+      })
+    );
+
+    res.json(overview);
+  } catch (err) {
+    next(err);
+  }
+};
+
+exports.removeStudentFromClassroom = async (req, res, next) => {
+  try {
+    const classroomId = Number(req.params.classroomId);
+    const userId = Number(req.params.userId);
+    if (!classroomId || !userId) {
+      return res.status(400).json({ error: 'Classroom ID and Student ID are required.' });
+    }
+    await pool.query(
+      'DELETE FROM class_enrollments WHERE classroom_id = $1 AND user_id = $2',
+      [classroomId, userId]
+    );
+    res.json({ message: 'Student removed from classroom.' });
+  } catch (err) {
+    next(err);
+  }
+};

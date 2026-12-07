@@ -1993,3 +1993,294 @@ function initInstructorSearchAndEnroll() {
 document.addEventListener('DOMContentLoaded', () => {
   setTimeout(initInstructorSearchAndEnroll, 400);
 });
+
+
+// Multi-Class Teaching Hub, Classroom Scoreboard & Roster Controls
+function initMultiClassAndScoreboard() {
+  if (document.getElementById('multi-class-hub')) return;
+
+  const gbContainer = document.getElementById('admin-gradebook') || document.getElementById('gradebook-table')?.parentElement;
+  const classSelect = document.getElementById('admin-gradebook-class') || document.getElementById('gradebook-class-select');
+  if (!gbContainer || !classSelect) return;
+
+  // A. Multi-Class Teaching Hub above the gradebook selector
+  const hub = document.createElement('div');
+  hub.id = 'multi-class-hub';
+  hub.className = 'panel';
+  hub.style.cssText = 'margin-bottom:1rem; padding:1rem; background:var(--surface-alt);';
+  hub.innerHTML = `
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem; margin-bottom:0.75rem;">
+      <div>
+        <strong>Teaching Sections Overview</strong>
+        <span class="muted" style="margin-left:0.5rem; font-size:0.85rem;">Click a class card to open its scoreboard and gradebook</span>
+      </div>
+      <div class="inline-controls" style="gap:0.5rem; flex-wrap:wrap;">
+        <input type="text" id="multi-class-search" placeholder="Filter classes by name, section, or code..." style="min-width:230px;" />
+        <select id="multi-class-sort">
+          <option value="NEWEST">Sort: Newest First</option>
+          <option value="NAME">Sort: Title / Section (A-Z)</option>
+          <option value="STUDENTS">Sort: Most Students</option>
+          <option value="AVG_DESC">Sort: Highest Class Average</option>
+          <option value="AVG_ASC">Sort: Lowest Class Average</option>
+        </select>
+      </div>
+    </div>
+    <div id="multi-class-cards" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:0.75rem;"></div>
+  `;
+  gbContainer.parentElement?.insertBefore(hub, gbContainer);
+
+  // B. Scoreboard Summary Card right inside the Gradebook area
+  const scoreboard = document.createElement('div');
+  scoreboard.id = 'class-scoreboard-card';
+  scoreboard.style.cssText = 'margin:0.75rem 0 1rem 0; padding:0.9rem; border:1px solid var(--border); border-radius:8px; background:var(--bg);';
+  const toolsBar = document.getElementById('instructor-tools-bar');
+  if (toolsBar) {
+    gbContainer.insertBefore(scoreboard, toolsBar);
+  } else {
+    gbContainer.prepend(scoreboard);
+  }
+
+  // C. Add Remove from Class button next to Add to Classroom
+  const enrollBtn = document.getElementById('gb-enroll-student-btn');
+  if (enrollBtn && !document.getElementById('gb-unenroll-student-btn')) {
+    const removeBtn = document.createElement('button');
+    removeBtn.type = 'button';
+    removeBtn.id = 'gb-unenroll-student-btn';
+    removeBtn.className = 'btn btn-danger btn-sm';
+    removeBtn.textContent = 'Remove from Class';
+    enrollBtn.insertAdjacentElement('afterend', removeBtn);
+
+    removeBtn.addEventListener('click', async () => {
+      const classroomId = classSelect.value;
+      const userId = document.getElementById('gb-enroll-student-select')?.value;
+      if (!classroomId) return showToast('Select a classroom first.');
+      if (!userId) return showToast('Select a student to remove.');
+      try {
+        const res = await api(`/admin/classes/${classroomId}/enroll/${userId}`, { method: 'DELETE' });
+        showToast(res.message || 'Student removed from classroom.');
+        classSelect.dispatchEvent(new Event('change'));
+        refreshMultiClassHub();
+      } catch (err) {
+        showToast(err.message);
+      }
+    });
+  }
+
+  let cachedOverview = [];
+
+  const renderClassCards = () => {
+    const cardsEl = document.getElementById('multi-class-cards');
+    if (!cardsEl) return;
+    const q = (document.getElementById('multi-class-search')?.value || '').trim().toLowerCase();
+    const sortBy = document.getElementById('multi-class-sort')?.value || 'NEWEST';
+    const activeId = String(classSelect.value || '');
+
+    let list = cachedOverview.filter((c) => {
+      if (!q) return true;
+      return `${c.title} ${c.section} ${c.joinCode}`.toLowerCase().includes(q);
+    });
+
+    if (sortBy === 'NAME') {
+      list.sort((a, b) => `${a.title} ${a.section}`.localeCompare(`${b.title} ${b.section}`));
+    } else if (sortBy === 'STUDENTS') {
+      list.sort((a, b) => b.enrolledCount - a.enrolledCount);
+    } else if (sortBy === 'AVG_DESC') {
+      list.sort((a, b) => (b.classAverage ?? -1) - (a.classAverage ?? -1));
+    } else if (sortBy === 'AVG_ASC') {
+      list.sort((a, b) => (a.classAverage ?? 999) - (b.classAverage ?? 999));
+    }
+
+    if (list.length === 0) {
+      cardsEl.innerHTML = '<p class="muted" style="margin:0;">No classrooms match your filter.</p>';
+      return;
+    }
+
+    cardsEl.innerHTML = list
+      .map((c) => {
+        const isSelected = String(c.classroomId) === activeId;
+        const avgText = c.classAverage !== null ? `${c.classAverage}%` : 'No Grades Yet';
+        return `
+          <div class="list-item" data-switch-class="${c.classroomId}" style="cursor:pointer; flex-direction:column; align-items:flex-start; gap:0.4rem; border:${isSelected ? '2px solid var(--primary)' : '1px solid var(--border)'};">
+            <div style="display:flex; justify-content:space-between; width:100%; align-items:center; gap:0.4rem;">
+              <strong>${c.title}</strong>
+              <span class="pill">${c.section}</span>
+            </div>
+            <div style="display:flex; flex-wrap:wrap; gap:0.4rem; font-size:0.82rem;">
+              <span class="pill pill-purple">Avg: ${avgText}</span>
+              <span class="pill">${c.enrolledCount} Students</span>
+              <span class="pill">Code: <code>${c.joinCode}</code></span>
+            </div>
+            <div style="display:flex; justify-content:space-between; width:100%; align-items:center; margin-top:0.2rem;">
+              <small class="muted">Weights: ${c.missionWeight}% Missions / ${c.quizWeight}% Quizzes</small>
+              <button type="button" class="btn btn-secondary btn-sm" data-copy-code="${c.joinCode}">Copy Code</button>
+            </div>
+          </div>
+        `;
+      })
+      .join('');
+
+    cardsEl.querySelectorAll('[data-copy-code]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const code = btn.getAttribute('data-copy-code');
+        navigator.clipboard?.writeText(code);
+        showToast(`Copied join code ${code}`);
+      });
+    });
+
+    cardsEl.querySelectorAll('[data-switch-class]').forEach((card) => {
+      card.addEventListener('click', () => {
+        const id = card.getAttribute('data-switch-class');
+        if (classSelect.value !== id) {
+          classSelect.value = id;
+          classSelect.dispatchEvent(new Event('change'));
+        }
+        renderClassCards();
+      });
+    });
+  };
+
+  const renderScoreboardForSelectedClass = async () => {
+    const classroomId = classSelect.value;
+    if (!classroomId) {
+      scoreboard.innerHTML = '<p class="muted" style="margin:0;">Select or create a classroom to view its scoreboard.</p>';
+      return;
+    }
+    try {
+      const [gb, allUsers] = await Promise.all([
+        api(`/admin/classes/${classroomId}/gradebook`),
+        api('/admin/users').catch(() => []),
+      ]);
+      const students = gb.students || gb.rows || [];
+      const enrolledIds = new Set(students.map((s) => Number(s.userId ?? s.user_id)));
+
+      // Mark enrolled students in the roster dropdown
+      const enrollSel = document.getElementById('gb-enroll-student-select');
+      if (enrollSel && Array.isArray(allUsers)) {
+        const activeStudents = allUsers.filter((u) => u.role === 'STUDENT' && u.isActive !== false && u.is_active !== false);
+        enrollSel.innerHTML =
+          '<option value="">Select student to enroll or remove...</option>' +
+          activeStudents
+            .map((s) => {
+              const uid = Number(s.userId ?? s.user_id);
+              const tag = enrolledIds.has(uid) ? ' [Enrolled]' : '';
+              return `<option value="${uid}">${s.name} (@${s.username})${tag}</option>`;
+            })
+            .join('');
+      }
+
+      const graded = students.filter((s) => s.overallGrade !== null && s.overallGrade !== undefined);
+      const avg =
+        graded.length > 0
+          ? (graded.reduce((sum, s) => sum + Number(s.overallGrade), 0) / graded.length).toFixed(1) + '%'
+          : 'No Grades Yet';
+      const excCount = graded.filter((s) => Number(s.overallGrade) >= 90).length;
+      const passCount = graded.filter((s) => Number(s.overallGrade) >= 75 && Number(s.overallGrade) < 90).length;
+      const riskCount = graded.filter((s) => Number(s.overallGrade) < 75).length;
+      const top3 = graded.slice(0, 3);
+
+      const podiumHtml =
+        top3.length === 0
+          ? '<span class="muted">No graded submissions yet in this section.</span>'
+          : top3
+              .map(
+                (s, i) =>
+                  `<span class="pill ${i === 0 ? 'pill-purple' : ''}" style="margin-right:0.4rem;">#${i + 1} ${s.name}: <strong>${s.overallGrade}%</strong> (${s.standingLabel || 'Ranked'})</span>`
+              )
+              .join('');
+
+      scoreboard.innerHTML = `
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); gap:0.75rem; margin-bottom:0.75rem;">
+          <div class="list-item" style="flex-direction:column; align-items:flex-start;">
+            <small class="muted">Class Average</small>
+            <strong style="font-size:1.15rem;">${avg}</strong>
+          </div>
+          <div class="list-item" style="flex-direction:column; align-items:flex-start;">
+            <small class="muted">Enrolled Roster</small>
+            <strong style="font-size:1.15rem;">${students.length} Students (${graded.length} Graded)</strong>
+          </div>
+          <div class="list-item" style="flex-direction:column; align-items:flex-start;">
+            <small class="muted">Standing Breakdown</small>
+            <span style="font-size:0.88rem;"><strong>${excCount}</strong> Excellent · <strong>${passCount}</strong> Passing · <strong>${riskCount}</strong> Needs Attention</span>
+          </div>
+          <div class="list-item" style="flex-direction:column; align-items:flex-start;">
+            <small class="muted">Assigned Work</small>
+            <span style="font-size:0.88rem;"><strong>${(gb.games || []).length}</strong> Missions · <strong>${(gb.quizzes || []).length}</strong> Quizzes</span>
+          </div>
+        </div>
+        <div style="display:flex; align-items:center; flex-wrap:wrap; gap:0.4rem;">
+          <strong style="font-size:0.9rem; margin-right:0.35rem;">Class Scoreboard Top 3:</strong>
+          ${podiumHtml}
+        </div>
+      `;
+    } catch (_) {}
+  };
+
+  const refreshMultiClassHub = async () => {
+    try {
+      cachedOverview = await api('/admin/classes/overview');
+      renderClassCards();
+      await renderScoreboardForSelectedClass();
+    } catch (_) {}
+  };
+
+  document.getElementById('multi-class-search')?.addEventListener('input', renderClassCards);
+  document.getElementById('multi-class-sort')?.addEventListener('change', renderClassCards);
+  classSelect.addEventListener('change', () => {
+    renderClassCards();
+    renderScoreboardForSelectedClass();
+  });
+
+  if (enrollBtn) {
+    enrollBtn.addEventListener('click', () => setTimeout(refreshMultiClassHub, 400));
+  }
+
+  // D. Filter Submissions & Quiz Attempts by Classroom in Submissions & Users tab
+  const subList = document.getElementById('admin-game-submissions');
+  const attemptList = document.getElementById('admin-quiz-attempts');
+  if ((subList || attemptList) && !document.getElementById('admin-submission-class-filter')) {
+    const targetParent = (subList || attemptList).parentElement;
+    const filterWrap = document.createElement('div');
+    filterWrap.className = 'inline-controls';
+    filterWrap.style.cssText = 'margin-bottom:0.75rem; gap:0.5rem;';
+    filterWrap.innerHTML = `
+      <label for="admin-submission-class-filter" class="muted" style="font-size:0.88rem;">Filter Reviews by Section:</label>
+      <select id="admin-submission-class-filter" style="min-width:220px;">
+        <option value="ALL">All Classrooms & Practice Mode</option>
+      </select>
+    `;
+    targetParent?.insertBefore(filterWrap, subList || attemptList);
+
+    const populateReviewFilter = async () => {
+      try {
+        const classes = await api('/admin/classes/overview');
+        const sel = document.getElementById('admin-submission-class-filter');
+        if (!sel || !Array.isArray(classes)) return;
+        sel.innerHTML =
+          '<option value="ALL">All Classrooms & Practice Mode</option>' +
+          classes.map((c) => `<option value="${c.title.toLowerCase()}">${c.title} (${c.section})</option>`).join('');
+      } catch (_) {}
+    };
+    populateReviewFilter();
+
+    document.getElementById('admin-submission-class-filter')?.addEventListener('change', (e) => {
+      const val = e.target.value;
+      [subList, attemptList].forEach((container) => {
+        if (!container) return;
+        Array.from(container.children).forEach((card) => {
+          if (val === 'ALL') {
+            card.style.display = '';
+          } else {
+            card.style.display = card.textContent.toLowerCase().includes(val) ? '' : 'none';
+          }
+        });
+      });
+    });
+  }
+
+  refreshMultiClassHub();
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  setTimeout(initMultiClassAndScoreboard, 650);
+});

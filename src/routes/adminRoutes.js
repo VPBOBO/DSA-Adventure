@@ -7,12 +7,14 @@ router.use(requireAuth, requireRole('ADMIN'));
 
 // Classrooms & Gradebook
 router.get('/classes', adminController.listClassrooms);
+router.get('/classes/overview', adminController.getClassroomsOverview);
 router.post('/classes', adminController.createClassroom);
 router.patch('/classes/:classroomId/weights', adminController.updateClassroomWeights);
 router.delete('/classes/:classroomId', adminController.deleteClassroom);
 router.get('/classes/:classroomId/gradebook', adminController.getClassroomGradebook);
 router.get('/classes/:classroomId/gradebook.csv', adminController.exportClassroomGradebookCsv);
 router.post('/classes/:classroomId/enroll', adminController.enrollStudentInClassroom);
+router.delete('/classes/:classroomId/enroll/:userId', adminController.removeStudentFromClassroom);
 
 // Games
 router.get('/games', adminController.listGames);

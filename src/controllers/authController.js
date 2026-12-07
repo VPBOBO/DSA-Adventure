@@ -22,11 +22,11 @@ exports.register = async (req, res, next) => {
       name,
       username,
       password,
-      role,
+      role: requestedRole,
       joinCode,
     });
 
-    const roleLabel = user.role === 'ADMIN' ? 'Instructor' : 'Student';
+    const roleLabel = user.role === 'ADMIN' ? 'System Admin' : user.role === 'INSTRUCTOR' ? 'Instructor' : 'Student';
     res.status(201).json({
       message: `${roleLabel} account created!`,
       token,

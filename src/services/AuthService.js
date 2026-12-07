@@ -69,11 +69,11 @@ class AuthService {
       throw Object.assign(new Error('Password must be at least 4 characters.'), { status: 400 });
     }
 
-    const cleanRole = String(role || 'STUDENT').trim().toUpperCase() === 'ADMIN' ? 'ADMIN' : 'STUDENT';
+    const safeRole = ['ADMIN', 'INSTRUCTOR', safeRole].includes(role) ? role : 'STUDENT';
     const cleanUsername = username.trim().toLowerCase();
     const cleanJoinCode = cleanRole === 'STUDENT' && joinCode ? joinCode.trim().toUpperCase() : '';
     const passwordHash = await this.hashPassword(password);
-    const safeRole = ['ADMIN', 'INSTRUCTOR', ['ADMIN', 'INSTRUCTOR', 'STUDENT'].includes(role) ? role : 'STUDENT'].includes(role) ? role : 'STUDENT';
+    const safeRole = ['ADMIN', 'INSTRUCTOR', safeRole].includes(role) ? role : 'STUDENT';
 
     const client = await pool.connect();
     try {

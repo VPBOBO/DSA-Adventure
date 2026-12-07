@@ -75,22 +75,151 @@ async function initDatabase() {
       `INSERT INTO data_structures (topic_id, name, description, complexity)
        VALUES
          ($1, 'Array', 'Contiguous indexed collection supporting O(1) random access by index.', 'Access: O(1) | Search: O(n) | Insert/Delete: O(n)'),
-         ($1, 'Stack', 'Last-In, First-Out (LIFO) collection supporting push, pop, and peek operations.', 'Push: O(1) | Pop: O(1) | Peek: O(1) | Search: O(n)')`,
+         ($1, 'Stack', 'Last-In, First-Out (LIFO) collection supporting push, pop, and peek operations.', 'Push: O(1) | Pop: O(1) | Peek: O(1) | Search: O(n)'),
+         ($1, 'Queue', 'First-In, First-Out (FIFO) structure where elements are enqueued at the rear and dequeued from the front.', 'Enqueue: O(1) | Dequeue: O(1) | Peek: O(1) | Search: O(n)')`,
       [dsTopic.topic_id]
     );
 
-    await client.query(
-      `INSERT INTO algorithms (topic_id, name, category, description, complexity, requirements)
-       VALUES
-         ($1, 'Linear Search', 'SEARCHING', 'Checks each element sequentially from start to end until the target is found or the dataset ends.', 'Best: O(1) | Average: O(n) | Worst: O(n) | Space: O(1)', 'Works on any unsorted or sorted array.'),
-         ($1, 'Binary Search', 'SEARCHING', 'Repeatedly halves the search interval by comparing the target with the middle element.', 'Best: O(1) | Average: O(log n) | Worst: O(log n) | Space: O(1)', 'Dataset must be sorted in ascending order.'),
-         ($1, 'Jump Search', 'SEARCHING', 'Jumps ahead by fixed blocks of size sqrt(n) and performs a linear scan inside the candidate block.', 'Best: O(1) | Average: O(sqrt(n)) | Worst: O(sqrt(n)) | Space: O(1)', 'Dataset must be sorted in ascending order.'),
-         ($2, 'Bubble Sort', 'SORTING', 'Repeatedly steps through the list, compares adjacent elements, and swaps them if they are out of order.', 'Best: O(n) | Average: O(n^2) | Worst: O(n^2) | Space: O(1)', 'Works on any numeric array.'),
-         ($2, 'Selection Sort', 'SORTING', 'Finds the minimum element from the unsorted portion and places it at the beginning.', 'Best: O(n^2) | Average: O(n^2) | Worst: O(n^2) | Space: O(1)', 'Works on any numeric array.'),
-         ($2, 'Merge Sort', 'SORTING', 'Divides the dataset into halves, recursively sorts each half, and merges the sorted subarrays.', 'Best: O(n log n) | Average: O(n log n) | Worst: O(n log n) | Space: O(n)', 'Works on any numeric array.'),
-         ($2, 'Quick Sort', 'SORTING', 'Selects a pivot element and partitions smaller elements to the left and larger elements to the right.', 'Best: O(n log n) | Average: O(n log n) | Worst: O(n^2) | Space: O(log n)', 'Works on any numeric array.')`,
-      [searchTopic.topic_id, sortTopic.topic_id]
-    );
+    const algorithmsSeed = [
+      {
+        topicId: searchTopic.topic_id,
+        name: 'Linear Search',
+        category: 'SEARCHING',
+        description: 'Checks each element sequentially from start to end until the target is found or the dataset ends.',
+        complexity: 'Best: O(1) | Average: O(n) | Worst: O(n) | Space: O(1)',
+        requirements: 'Works on any unsorted or sorted array.',
+        useCase: 'Best for small or unsorted lists, or one-off lookups where paying the cost to sort first is not worthwhile.',
+        pseudocode: [
+          'for i from 0 to n - 1:',
+          '  if arr[i] == target:',
+          '    return i',
+          'return -1',
+        ].join('\n'),
+      },
+      {
+        topicId: searchTopic.topic_id,
+        name: 'Binary Search',
+        category: 'SEARCHING',
+        description: 'Repeatedly halves the search interval by comparing the target with the middle element.',
+        complexity: 'Best: O(1) | Average: O(log n) | Worst: O(log n) | Space: O(1)',
+        requirements: 'Dataset must be sorted in ascending order.',
+        useCase: 'Ideal for large, already-sorted datasets (such as sorted IDs, phonebooks, or timestamps) needing fast O(log n) lookup.',
+        pseudocode: [
+          'low = 0, high = n - 1',
+          'while low <= high:',
+          '  mid = floor((low + high) / 2)',
+          '  if arr[mid] == target: return mid',
+          '  else if arr[mid] < target: low = mid + 1',
+          '  else: high = mid - 1',
+          'return -1',
+        ].join('\n'),
+      },
+      {
+        topicId: searchTopic.topic_id,
+        name: 'Jump Search',
+        category: 'SEARCHING',
+        description: 'Jumps ahead by fixed blocks of size sqrt(n) and performs a linear scan inside the candidate block.',
+        complexity: 'Best: O(1) | Average: O(sqrt(n)) | Worst: O(sqrt(n)) | Space: O(1)',
+        requirements: 'Dataset must be sorted in ascending order.',
+        useCase: 'Useful on sorted arrays when jumping backward is costly and you want fewer comparisons than Linear Search.',
+        pseudocode: [
+          'step = floor(sqrt(n)), prev = 0',
+          'while arr[min(step, n) - 1] < target:',
+          '  prev = step',
+          '  step = step + floor(sqrt(n))',
+          '  if prev >= n: return -1',
+          'for i from prev to min(step, n) - 1:',
+          '  if arr[i] == target: return i',
+          'return -1',
+        ].join('\n'),
+      },
+      {
+        topicId: sortTopic.topic_id,
+        name: 'Bubble Sort',
+        category: 'SORTING',
+        description: 'Repeatedly steps through the list, compares adjacent elements, and swaps them if they are out of order.',
+        complexity: 'Best: O(n) | Average: O(n^2) | Worst: O(n^2) | Space: O(1)',
+        requirements: 'Works on any numeric array.',
+        useCase: 'Best suited for learning sorting mechanics or verifying small, nearly sorted lists using an early-exit pass.',
+        pseudocode: [
+          'for i from 0 to n - 2:',
+          '  swapped = false',
+          '  for j from 0 to n - i - 2:',
+          '    if arr[j] > arr[j + 1]:',
+          '      swap(arr[j], arr[j + 1])',
+          '      swapped = true',
+          '  if not swapped: break',
+        ].join('\n'),
+      },
+      {
+        topicId: sortTopic.topic_id,
+        name: 'Selection Sort',
+        category: 'SORTING',
+        description: 'Finds the minimum element from the unsorted portion and places it at the beginning.',
+        complexity: 'Best: O(n^2) | Average: O(n^2) | Worst: O(n^2) | Space: O(1)',
+        requirements: 'Works on any numeric array.',
+        useCase: 'Practical for very small arrays or when write/swap operations are expensive, since it makes at most n - 1 swaps.',
+        pseudocode: [
+          'for i from 0 to n - 2:',
+          '  minIdx = i',
+          '  for j from i + 1 to n - 1:',
+          '    if arr[j] < arr[minIdx]:',
+          '      minIdx = j',
+          '  if minIdx != i:',
+          '    swap(arr[i], arr[minIdx])',
+        ].join('\n'),
+      },
+      {
+        topicId: sortTopic.topic_id,
+        name: 'Merge Sort',
+        category: 'SORTING',
+        description: 'Divides the dataset into halves, recursively sorts each half, and merges the sorted subarrays.',
+        complexity: 'Best: O(n log n) | Average: O(n log n) | Worst: O(n log n) | Space: O(n)',
+        requirements: 'Works on any numeric array.',
+        useCase: 'Best when guaranteed O(n log n) worst-case performance and stable sorting (preserving equal-item order) are required.',
+        pseudocode: [
+          'function mergeSort(arr):',
+          '  if len(arr) <= 1: return arr',
+          '  mid = floor(len(arr) / 2)',
+          '  left = mergeSort(arr[0 .. mid - 1])',
+          '  right = mergeSort(arr[mid .. end])',
+          '  return merge(left, right)',
+        ].join('\n'),
+      },
+      {
+        topicId: sortTopic.topic_id,
+        name: 'Quick Sort',
+        category: 'SORTING',
+        description: 'Selects a pivot element and partitions smaller elements to the left and larger elements to the right.',
+        complexity: 'Best: O(n log n) | Average: O(n log n) | Worst: O(n^2) | Space: O(log n)',
+        requirements: 'Works on any numeric array.',
+        useCase: 'Go-to general-purpose in-memory sort for large datasets where fast average O(n log n) speed and low memory matter.',
+        pseudocode: [
+          'function quickSort(arr, low, high):',
+          '  if low < high:',
+          '    pivotIdx = partition(arr, low, high)',
+          '    quickSort(arr, low, pivotIdx - 1)',
+          '    quickSort(arr, pivotIdx + 1, high)',
+        ].join('\n'),
+      },
+    ];
+
+    for (const alg of algorithmsSeed) {
+      await client.query(
+        `INSERT INTO algorithms (topic_id, name, category, description, complexity, requirements, use_case, pseudocode)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+        [
+          alg.topicId,
+          alg.name,
+          alg.category,
+          alg.description,
+          alg.complexity,
+          alg.requirements,
+          alg.useCase,
+          alg.pseudocode,
+        ]
+      );
+    }
 
     const advQuizRes = await client.query(
       `INSERT INTO quizzes (topic_id, mode, classroom_id, title, max_points, grading_policy)

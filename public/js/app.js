@@ -17,7 +17,17 @@ const state = {
   swapCount: 0,
   sandboxArray: [10, 20, 30, 40],
   sandboxStack: [5, 15, 25],
+  sandboxQueue: [10, 20, 30],
 };
+
+function escapeHtml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
 
 function showToast(msg) {
   const el = document.getElementById('global-toast');
@@ -787,11 +797,21 @@ async function openTopicDetails(topicId) {
             .map(
               (al) => `
             <div class="list-item">
-              <div>
-                <strong>${al.name}</strong> <span class="pill">${al.category}</span>
-                <div class="muted">${al.description}</div>
-                <div><code>${al.complexity}</code></div>
-                <small class="muted">Requirement: ${al.requirements}</small>
+              <div style="width:100%;">
+                <strong>${escapeHtml(al.name)}</strong> <span class="pill">${escapeHtml(al.category)}</span>
+                <div class="muted">${escapeHtml(al.description)}</div>
+                <div><code>${escapeHtml(al.complexity)}</code></div>
+                <small class="muted" style="display:block;margin-top:0.25rem;">Requirement: ${escapeHtml(al.requirements)}</small>
+                ${
+                  al.useCase
+                    ? `<small class="muted" style="display:block;margin-top:0.25rem;"><strong>When to use:</strong> ${escapeHtml(al.useCase)}</small>`
+                    : ''
+                }
+                ${
+                  al.pseudocode
+                    ? `<details class="algo-pseudocode"><summary>View Pseudocode</summary><pre class="mono-note">${escapeHtml(al.pseudocode)}</pre></details>`
+                    : ''
+                }
               </div>
             </div>`
             )
@@ -825,7 +845,7 @@ document.getElementById('mark-complete-btn').addEventListener('click', async () 
   }
 });
 
-// Interactive Array & Stack Sandbox
+// Interactive Array, Stack & Queue Sandboxes
 function renderSandbox() {
   document.getElementById('array-visual').innerHTML = state.sandboxArray
     .map((v, i) => `<div class="ds-cell"><strong>${v}</strong><small>[${i}]</small></div>`)
@@ -838,6 +858,16 @@ function renderSandbox() {
           i === state.sandboxStack.length - 1 ? 'TOP' : i
         }</small></div>`
     )
+    .join('');
+
+  document.getElementById('queue-visual').innerHTML = state.sandboxQueue
+    .map((v, i, arr) => {
+      let label = i;
+      if (arr.length === 1) label = 'FRONT / REAR';
+      else if (i === 0) label = 'FRONT';
+      else if (i === arr.length - 1) label = 'REAR';
+      return `<div class="ds-cell"><strong>${v}</strong><small>${label}</small></div>`;
+    })
     .join('');
 }
 
@@ -879,6 +909,28 @@ document.getElementById('stack-peek-btn').addEventListener('click', () => {
   if (state.sandboxStack.length === 0) return showToast('Stack is empty.');
   const top = state.sandboxStack[state.sandboxStack.length - 1];
   document.getElementById('stack-log').textContent = `Peek top element: ${top}`;
+});
+
+document.getElementById('queue-enqueue-btn').addEventListener('click', () => {
+  const raw = document.getElementById('queue-val-input').value;
+  const val = Number(raw);
+  if (raw.trim() === '' || Number.isNaN(val)) return showToast('Enter a number to enqueue.');
+  state.sandboxQueue.push(val);
+  renderSandbox();
+  document.getElementById('queue-log').textContent = `Enqueued ${val} at rear of Queue (FIFO).`;
+});
+
+document.getElementById('queue-dequeue-btn').addEventListener('click', () => {
+  if (state.sandboxQueue.length === 0) return showToast('Queue underflow: queue is empty.');
+  const dequeued = state.sandboxQueue.shift();
+  renderSandbox();
+  document.getElementById('queue-log').textContent = `Dequeued ${dequeued} from front of Queue.`;
+});
+
+document.getElementById('queue-peek-btn').addEventListener('click', () => {
+  if (state.sandboxQueue.length === 0) return showToast('Queue is empty.');
+  const front = state.sandboxQueue[0];
+  document.getElementById('queue-log').textContent = `Peek front element: ${front}`;
 });
 
 // Algorithm lab

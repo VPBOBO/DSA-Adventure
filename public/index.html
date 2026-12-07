@@ -96,6 +96,27 @@
           <p>Work through challenges and topics at your own pace. Practice XP does not affect course grades.</p>
         </div>
 
+        <details class="panel quick-guide-banner" open>
+          <summary class="quick-guide-summary">
+            <span><strong>How DSA Adventure Works</strong> <span class="muted">&mdash; 3-step guide (click to toggle)</span></span>
+            <span class="pill">QUICK GUIDE</span>
+          </summary>
+          <div class="quick-guide-steps">
+            <div class="quick-guide-step">
+              <strong>1. Study &amp; Sandboxes</strong>
+              <span class="muted">Explore topics, when-to-use tips, pseudocode, and interactive Array, Stack &amp; Queue sandboxes.</span>
+            </div>
+            <div class="quick-guide-step">
+              <strong>2. Step-by-Step Visualizer &amp; Benchmarks</strong>
+              <span class="muted">Open Algorithm Lab to trace algorithms step-by-step and compare execution speeds.</span>
+            </div>
+            <div class="quick-guide-step">
+              <strong>3. Challenges &amp; Classrooms</strong>
+              <span class="muted">Earn Practice XP in challenges &amp; quizzes, or join a classroom for graded missions.</span>
+            </div>
+          </div>
+        </details>
+
         <div class="panel adventure-banner">
           <div>
             <span class="pill">PRACTICE LEVEL</span>
@@ -157,7 +178,7 @@
           </div>
         </div>
 
-        <div class="two-col">
+        <div class="sandbox-grid">
           <div class="panel">
             <h3>Array Sandbox</h3>
             <p class="muted">Insert or remove values by index.</p>
@@ -182,6 +203,19 @@
             </div>
             <div id="stack-visual" class="ds-cells"></div>
             <div id="stack-log" class="mono-note">Ready.</div>
+          </div>
+
+          <div class="panel">
+            <h3>Interactive Queue Sandbox (FIFO)</h3>
+            <p class="muted">Enqueue at the rear, dequeue or peek from the front.</p>
+            <div class="inline-controls" style="margin-top:0.75rem;">
+              <input type="number" id="queue-val-input" placeholder="Value" style="width:120px;" />
+              <button type="button" id="queue-enqueue-btn" class="btn btn-primary btn-sm">Enqueue</button>
+              <button type="button" id="queue-dequeue-btn" class="btn btn-danger btn-sm">Dequeue</button>
+              <button type="button" id="queue-peek-btn" class="btn btn-ghost btn-sm">Peek</button>
+            </div>
+            <div id="queue-visual" class="ds-cells"></div>
+            <div id="queue-log" class="mono-note">Ready.</div>
           </div>
         </div>
 

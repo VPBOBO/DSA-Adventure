@@ -229,6 +229,51 @@ code {
   margin-bottom: 1.25rem;
 }
 
+.sandbox-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+  gap: 1.25rem;
+  margin-bottom: 1.25rem;
+}
+
+.sandbox-grid .panel { margin-bottom: 0; }
+
+.quick-guide-banner {
+  border-color: rgba(56, 189, 248, 0.4);
+  padding: 0.9rem 1.15rem;
+}
+
+.quick-guide-summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  cursor: pointer;
+  list-style: none;
+}
+
+.quick-guide-summary::-webkit-details-marker { display: none; }
+
+.quick-guide-steps {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 0.75rem;
+  margin-top: 0.85rem;
+}
+
+.quick-guide-step {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.65rem 0.8rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  font-size: 0.86rem;
+}
+
+.quick-guide-step strong { color: var(--primary); }
+
 .stack-col { display: flex; flex-direction: column; gap: 1.25rem; }
 
 .panel, .topic-card, .class-card, .game-card {
@@ -356,6 +401,20 @@ input, select, textarea {
   padding: 0.65rem;
   margin-top: 0.6rem;
   word-break: break-word;
+}
+
+pre.mono-note {
+  white-space: pre-wrap;
+  overflow-x: auto;
+  line-height: 1.45;
+}
+
+.algo-pseudocode { margin-top: 0.45rem; }
+.algo-pseudocode summary {
+  cursor: pointer;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--primary);
 }
 
 .table-wrap { overflow-x: auto; margin-top: 0.75rem; }

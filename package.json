@@ -1,6 +1,6 @@
 {
   "name": "dsa-adventure",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "DSA Adventure v3 - Dual-Mode Data Structures & Algorithms Learning Platform with Independent Adventure Mode, Instructor Classrooms, Weighted Gradebooks, and CSV Export",
   "main": "src/server.js",
   "scripts": {

@@ -1,5 +1,15 @@
 class Algorithm {
-  constructor(algorithmId, topicId, name, category, description, complexity, requirements) {
+  constructor(
+    algorithmId,
+    topicId,
+    name,
+    category,
+    description,
+    complexity,
+    requirements,
+    useCase = '',
+    pseudocode = ''
+  ) {
     this.algorithmId = algorithmId;
     this.topicId = topicId;
     this.name = name;
@@ -7,6 +17,8 @@ class Algorithm {
     this.description = description;
     this.complexity = complexity;
     this.requirements = requirements;
+    this.useCase = useCase;
+    this.pseudocode = pseudocode;
   }
 
   static fromRow(row) {
@@ -17,7 +29,9 @@ class Algorithm {
       row.category,
       row.description,
       row.complexity,
-      row.requirements
+      row.requirements,
+      row.use_case || '',
+      row.pseudocode || ''
     );
   }
 
@@ -28,6 +42,7 @@ class Algorithm {
       name: this.name,
       category: this.category,
       description: this.description,
+      useCase: this.useCase,
     };
   }
 
@@ -37,6 +52,14 @@ class Algorithm {
 
   getRequirements() {
     return this.requirements;
+  }
+
+  getUseCase() {
+    return this.useCase;
+  }
+
+  getPseudocode() {
+    return this.pseudocode;
   }
 }
 

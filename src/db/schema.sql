@@ -32,7 +32,9 @@ CREATE TABLE IF NOT EXISTS algorithms (
   category VARCHAR(30) NOT NULL CHECK (category IN ('SEARCHING', 'SORTING')),
   description TEXT NOT NULL,
   complexity VARCHAR(100) NOT NULL,
-  requirements TEXT NOT NULL
+  requirements TEXT NOT NULL,
+  use_case TEXT NOT NULL DEFAULT '',
+  pseudocode TEXT NOT NULL DEFAULT ''
 );
 
 CREATE TABLE IF NOT EXISTS classrooms (

@@ -30,9 +30,10 @@ async function requireAuth(req, res, next) {
 }
 
 function requireRole(...roles) {
+  const allowed = roles.flat();
   return (req, res, next) => {
-    if (!AuthService.authorize(req.user, roles)) {
-      return res.status(403).json({ error: 'Forbidden: insufficient role permissions.' });
+    if (!req.user || !allowed.includes(req.user.role)) {
+      return res.status(403).json({ error: 'You do not have permission to access this resource.' });
     }
     next();
   };

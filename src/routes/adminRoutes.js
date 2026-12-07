@@ -23,13 +23,13 @@ router.delete('/games/:gameId', adminController.deleteGame);
 
 // Users
 router.get('/users', adminController.listUsers);
-router.post('/users', adminController.createUser);
-router.patch('/users/:userId', adminController.updateUser);
+router.post('/users', requireRole('ADMIN'), adminController.createUser);
+router.patch('/users/:userId', requireRole('ADMIN'), adminController.updateUser);
 
 // Topics
-router.post('/topics', adminController.createTopic);
-router.put('/topics/:topicId', adminController.updateTopic);
-router.delete('/topics/:topicId', adminController.deleteTopic);
+router.post('/topics', requireRole('ADMIN'), adminController.createTopic);
+router.put('/topics/:topicId', requireRole('ADMIN'), adminController.updateTopic);
+router.delete('/topics/:topicId', requireRole('ADMIN'), adminController.deleteTopic);
 
 // Quizzes & Questions
 router.post('/quizzes', adminController.createQuiz);
@@ -40,10 +40,10 @@ router.post('/questions', adminController.createQuestion);
 router.patch('/game-submissions/:submissionId', adminController.reviewGameSubmission);
 router.patch('/quiz-attempts/:attemptId', adminController.reviewQuizAttempt);
 router.get('/reports', adminController.getOverviewReports);
-router.delete('/feedback/:feedbackId', adminController.deleteFeedback);
+router.delete('/feedback/:feedbackId', requireRole('ADMIN'), adminController.deleteFeedback);
 
 // Maintenance & Data Cleanup
-router.post('/maintenance/reset-activity', adminController.resetStudentActivity);
-router.post('/maintenance/clean-slate', adminController.cleanAppSlate);
+router.post('/maintenance/reset-activity', requireRole('ADMIN'), adminController.resetStudentActivity);
+router.post('/maintenance/clean-slate', requireRole('ADMIN'), adminController.cleanAppSlate);
 
 module.exports = router;

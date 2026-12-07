@@ -553,3 +553,145 @@ exports.removeStudentFromClassroom = async (req, res, next) => {
     next(err);
   }
 };
+
+
+// Role-aware scoping wrappers for Instructor vs. System Admin
+const _origListClassrooms = exports.listClassrooms;
+exports.listClassrooms = async (req, res, next) => {
+  if (req.user?.role === 'INSTRUCTOR') {
+    try {
+      const { rows } = await pool.query(
+        `SELECT c.*, u.name AS instructor_name,
+                (SELECT COUNT(*)::int FROM class_enrollments ce WHERE ce.classroom_id = c.classroom_id) AS student_count
+         FROM classrooms c
+         JOIN users u ON u.user_id = c.instructor_id
+         WHERE c.instructor_id = $1
+         ORDER BY c.classroom_id DESC`,
+        [req.user.userId]
+      );
+      return res.json(rows.map((r) => ({
+        classroomId: r.classroom_id,
+        instructorId: r.instructor_id,
+        instructorName: r.instructor_name,
+        title: r.title,
+        section: r.section,
+        joinCode: r.join_code,
+        description: r.description,
+        missionWeight: r.mission_weight,
+        quizWeight: r.quiz_weight,
+        studentCount: r.student_count,
+      })));
+    } catch (err) {
+      return next(err);
+    }
+  }
+  return _origListClassrooms(req, res, next);
+};
+
+if (exports.getClassroomsOverview) {
+  const _origOverview = exports.getClassroomsOverview;
+  exports.getClassroomsOverview = async (req, res, next) => {
+    if (req.user?.role === 'INSTRUCTOR') {
+      try {
+        const { rows: classes } = await pool.query(
+          `SELECT c.*, u.name AS instructor_name
+           FROM classrooms c
+           JOIN users u ON u.user_id = c.instructor_id
+           WHERE c.instructor_id = $1
+           ORDER BY c.classroom_id DESC`,
+          [req.user.userId]
+        );
+        const overview = await Promise.all(
+          classes.map(async (c) => {
+            const gb = await ClassroomService.getClassroomGradebook(c.classroom_id);
+            const students = gb.students || gb.rows || [];
+            const graded = students.filter((s) => s.overallGrade !== null && s.overallGrade !== undefined);
+            const classAverage =
+              graded.length > 0
+                ? Number((graded.reduce((sum, s) => sum + Number(s.overallGrade), 0) / graded.length).toFixed(1))
+                : null;
+            return {
+              classroomId: c.classroom_id,
+              title: c.title,
+              section: c.section,
+              joinCode: c.join_code,
+              missionWeight: c.mission_weight,
+              quizWeight: c.quiz_weight,
+              instructorName: c.instructor_name,
+              enrolledCount: students.length,
+              gradedCount: graded.length,
+              missionCount: (gb.games || []).length,
+              quizCount: (gb.quizzes || []).length,
+              classAverage,
+              topStudent: graded.length > 0 ? { name: graded[0].name, overallGrade: graded[0].overallGrade } : null,
+            };
+          })
+        );
+        return res.json(overview);
+      } catch (err) {
+        return next(err);
+      }
+    }
+    return _origOverview(req, res, next);
+  };
+}
+
+const _origListUsers = exports.listUsers;
+exports.listUsers = async (req, res, next) => {
+  if (req.user?.role === 'INSTRUCTOR') {
+    try {
+      const { rows } = await pool.query(
+        "SELECT user_id, name, username, role, is_active FROM users WHERE role = 'STUDENT' AND is_active = TRUE ORDER BY name ASC"
+      );
+      return res.json(rows.map((u) => ({
+        userId: u.user_id,
+        name: u.name,
+        username: u.username,
+        role: u.role,
+        isActive: u.is_active,
+      })));
+    } catch (err) {
+      return next(err);
+    }
+  }
+  return _origListUsers(req, res, next);
+};
+
+const _origGetReports = exports.getReports;
+exports.getReports = async (req, res, next) => {
+  if (req.user?.role === 'INSTRUCTOR') {
+    try {
+      const [subRes, attRes] = await Promise.all([
+        pool.query(
+          `SELECT gs.*, g.title AS game_title, g.max_points, u.name AS student_name, u.username, c.title AS classroom_title, c.section
+           FROM game_submissions gs
+           JOIN games g ON g.game_id = gs.game_id
+           JOIN classrooms c ON c.classroom_id = gs.classroom_id
+           JOIN users u ON u.user_id = gs.user_id
+           WHERE c.instructor_id = $1
+           ORDER BY gs.submitted_at DESC`,
+          [req.user.userId]
+        ),
+        pool.query(
+          `SELECT qa.*, q.title AS quiz_title, q.max_points, u.name AS student_name, u.username, c.title AS classroom_title, c.section
+           FROM quiz_attempts qa
+           JOIN quizzes q ON q.quiz_id = qa.quiz_id
+           JOIN classrooms c ON c.classroom_id = qa.classroom_id
+           JOIN users u ON u.user_id = qa.user_id
+           WHERE c.instructor_id = $1
+           ORDER BY qa.date_taken DESC`,
+          [req.user.userId]
+        ),
+      ]);
+      return res.json({
+        studentProgress: [],
+        gameSubmissions: subRes.rows,
+        quizAttempts: attRes.rows,
+        feedback: [],
+      });
+    } catch (err) {
+      return next(err);
+    }
+  }
+  return _origGetReports(req, res, next);
+};

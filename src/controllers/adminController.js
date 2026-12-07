@@ -131,7 +131,7 @@ exports.createUser = async (req, res, next) => {
     if (!name || !username || !password) {
       return res.status(400).json({ error: 'Name, username, and password are required.' });
     }
-    const cleanRole = String(role || 'STUDENT').trim().toUpperCase() === 'ADMIN' ? 'ADMIN' : 'STUDENT';
+    const cleanRole = ['ADMIN', 'INSTRUCTOR', 'STUDENT'].includes(String(role || 'STUDENT').trim().toUpperCase()) ? String(role || 'STUDENT').trim().toUpperCase() : 'STUDENT';
     const cleanUsername = username.trim().toLowerCase();
     const passwordHash = await AuthService.hashPassword(password);
     const { rows } = await _pool.query(

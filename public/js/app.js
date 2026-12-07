@@ -1864,3 +1864,18 @@ document.getElementById('admin-clean-slate-btn').addEventListener('click', async
 });
 
 initSession();
+
+
+// Auto-clear sandbox number inputs after insert/push/enqueue
+['array-insert-btn', 'stack-push-btn', 'queue-enqueue-btn'].forEach((btnId) => {
+  const btn = document.getElementById(btnId);
+  if (!btn) return;
+  btn.addEventListener('click', () => {
+    setTimeout(() => {
+      ['array-val-input', 'array-idx-input', 'stack-val-input', 'queue-val-input'].forEach((inpId) => {
+        const inp = document.getElementById(inpId);
+        if (inp) inp.value = '';
+      });
+    }, 0);
+  });
+});

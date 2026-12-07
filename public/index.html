@@ -24,11 +24,11 @@
       <form id="login-form" class="stack-form">
         <label>
           <span>Username</span>
-          <input type="text" id="login-username" placeholder="Enter your username" required />
+          <input type="text" id="login-username" placeholder="Username" required />
         </label>
         <label>
           <span>Password</span>
-          <input type="password" id="login-password" placeholder="••••••••" required />
+          <input type="password" id="login-password" placeholder="Password" required />
         </label>
         <button type="submit" class="btn btn-primary">Sign In</button>
       </form>
@@ -43,7 +43,7 @@
         </label>
         <label>
           <span>Full Name</span>
-          <input type="text" id="reg-name" placeholder="Your full name" required />
+          <input type="text" id="reg-name" placeholder="Full name" required />
         </label>
         <label>
           <span>Username</span>
@@ -51,11 +51,11 @@
         </label>
         <label>
           <span>Password</span>
-          <input type="password" id="reg-password" placeholder="Minimum 4 characters" minlength="4" required />
+          <input type="password" id="reg-password" placeholder="At least 4 characters" minlength="4" required />
         </label>
         <label id="reg-joincode-wrap">
           <span>Classroom Join Code (Optional)</span>
-          <input type="text" id="reg-joincode" placeholder="Enter class code if provided" />
+          <input type="text" id="reg-joincode" placeholder="Class code (optional)" />
         </label>
         <button type="submit" id="reg-submit-btn" class="btn btn-secondary">Create Student Account</button>
       </form>
@@ -183,8 +183,8 @@
             <h3>Array Sandbox</h3>
             <p class="muted">Insert or remove values by index.</p>
             <div class="inline-controls" style="margin-top:0.75rem;">
-              <input type="number" id="array-val-input" placeholder="Value" style="width:110px;" />
-              <input type="number" id="array-idx-input" placeholder="Index (opt)" style="width:120px;" />
+              <input type="number" id="array-val-input" placeholder="Enter number" style="width:110px;" />
+              <input type="number" id="array-idx-input" placeholder="Index (optional)" style="width:120px;" />
               <button type="button" id="array-insert-btn" class="btn btn-primary btn-sm">Insert</button>
               <button type="button" id="array-remove-btn" class="btn btn-danger btn-sm">Remove</button>
             </div>
@@ -196,7 +196,7 @@
             <h3>Stack Sandbox (LIFO)</h3>
             <p class="muted">Push, pop, and peek items on the stack.</p>
             <div class="inline-controls" style="margin-top:0.75rem;">
-              <input type="number" id="stack-val-input" placeholder="Value" style="width:120px;" />
+              <input type="number" id="stack-val-input" placeholder="Enter number" style="width:120px;" />
               <button type="button" id="stack-push-btn" class="btn btn-primary btn-sm">Push</button>
               <button type="button" id="stack-pop-btn" class="btn btn-danger btn-sm">Pop</button>
               <button type="button" id="stack-peek-btn" class="btn btn-ghost btn-sm">Peek</button>
@@ -209,7 +209,7 @@
             <h3>Interactive Queue Sandbox (FIFO)</h3>
             <p class="muted">Enqueue at the rear, dequeue or peek from the front.</p>
             <div class="inline-controls" style="margin-top:0.75rem;">
-              <input type="number" id="queue-val-input" placeholder="Value" style="width:120px;" />
+              <input type="number" id="queue-val-input" placeholder="Enter number" style="width:120px;" />
               <button type="button" id="queue-enqueue-btn" class="btn btn-primary btn-sm">Enqueue</button>
               <button type="button" id="queue-dequeue-btn" class="btn btn-danger btn-sm">Dequeue</button>
               <button type="button" id="queue-peek-btn" class="btn btn-ghost btn-sm">Peek</button>
@@ -255,7 +255,7 @@
             </label>
             <label id="ds-manual-wrap" class="hidden">
               <span>Manual Numbers</span>
-              <input type="text" id="ds-manual-input" placeholder="e.g., 10, 25, 30, 45, 60" />
+              <input type="text" id="ds-manual-input" placeholder="Comma-separated numbers (e.g., 10, 25, 30)" />
             </label>
             <button type="button" id="generate-ds-btn" class="btn btn-primary">Prepare Dataset</button>
           </div>
@@ -279,7 +279,7 @@
             </label>
             <label>
               <span>Search Target (for Searching Algorithms)</span>
-              <input type="number" id="viz-target" value="42" />
+              <input type="number" id="viz-target" value="42" / placeholder="Search target">
             </label>
             <button type="button" id="run-viz-btn" class="btn btn-secondary">Generate Trace</button>
           </div>
@@ -308,7 +308,7 @@
             <label><input type="checkbox" class="perf-algo-cb" value="Jump Search" /> Jump Search</label>
           </div>
           <div class="inline-controls">
-            <input type="number" id="perf-target" value="42" placeholder="Target (if searching)" style="width:170px;" />
+            <input type="number" id="perf-target" value="42" placeholder="Search target" style="width:170px;" />
             <button type="button" id="run-perf-btn" class="btn btn-primary">Run Benchmark</button>
           </div>
           <div class="table-wrap">
@@ -373,7 +373,7 @@
                 </label>
                 <label>
                   <span>Comment</span>
-                  <textarea id="fb-comment" rows="2" placeholder="Share suggestions or bugs..."></textarea>
+                  <textarea id="fb-comment" rows="2" placeholder="Write a suggestion or report an issue"></textarea>
                 </label>
                 <button type="submit" class="btn btn-primary btn-sm">Send Feedback</button>
               </form>
@@ -516,16 +516,16 @@
             <form id="admin-class-form" class="stack-form" style="margin-top:0.75rem;">
               <label>
                 <span>Classroom Title</span>
-                <input type="text" id="admin-class-title" placeholder="CS 201: Data Structures & Algorithms" required />
+                <input type="text" id="admin-class-title" placeholder="Course title (e.g., Data Structures 101)" required />
               </label>
               <label>
                 <span>Section</span>
-                <input type="text" id="admin-class-section" placeholder="BSCS 2-B" required />
+                <input type="text" id="admin-class-section" placeholder="Section (e.g., Section A)" required />
               </label>
               <div class="form-row" style="margin-bottom:0;">
                 <label>
                   <span>Custom Class Code (Opt.)</span>
-                  <input type="text" id="admin-class-code" placeholder="Optional (auto-generated if blank)" />
+                  <input type="text" id="admin-class-code" placeholder="Optional (auto-generated)" />
                 </label>
                 <label>
                   <span>Mission Weight (%)</span>
@@ -538,7 +538,7 @@
               </div>
               <label>
                 <span>Description</span>
-                <textarea id="admin-class-desc" rows="2" placeholder="Course description..."></textarea>
+                <textarea id="admin-class-desc" rows="2" placeholder="Optional course description"></textarea>
               </label>
               <button type="submit" class="btn btn-primary">Create Classroom</button>
             </form>
@@ -581,7 +581,7 @@
               </div>
               <label>
                 <span>Mission Title</span>
-                <input type="text" id="admin-game-title" placeholder="Binary Search Next-Step Challenge" required />
+                <input type="text" id="admin-game-title" placeholder="Challenge title" required />
               </label>
               <div class="form-row" style="margin-bottom:0;">
                 <label>
@@ -607,12 +607,12 @@
               </div>
               <label>
                 <span>Dataset (comma-separated numbers, or element count for Speed Arena)</span>
-                <input type="text" id="admin-game-dataset" value="10, 20, 30, 40, 50, 60, 70" />
+                <input type="text" id="admin-game-dataset" value="10, 20, 30, 40, 50, 60, 70" / placeholder="Comma-separated numbers (or item count for speed test)">
               </label>
               <div class="form-row" style="margin-bottom:0;">
                 <label>
                   <span>Target / Time Limit (ms)</span>
-                  <input type="number" id="admin-game-target" value="50" />
+                  <input type="number" id="admin-game-target" value="50" / placeholder="Target value or time limit in ms (optional)">
                 </label>
                 <label>
                   <span>XP Reward</span>
@@ -625,7 +625,7 @@
               </div>
               <label>
                 <span>Challenge Prompt</span>
-                <textarea id="admin-game-prompt" rows="2" placeholder="Explain what the student must predict or solve..." required></textarea>
+                <textarea id="admin-game-prompt" rows="2" placeholder="Instructions shown to students" required></textarea>
               </label>
               <button type="submit" class="btn btn-secondary">Publish Algorithm Game</button>
             </form>
@@ -674,7 +674,7 @@
               </div>
               <label>
                 <span>Quiz Title</span>
-                <input type="text" id="admin-quiz-title" placeholder="Sorting Complexity Assessment" required />
+                <input type="text" id="admin-quiz-title" placeholder="Quiz title" required />
               </label>
               <button type="submit" class="btn btn-primary btn-sm">Create Quiz</button>
             </form>
@@ -686,15 +686,15 @@
               </label>
               <label>
                 <span>Question Text</span>
-                <input type="text" id="admin-question-text" placeholder="What is the worst-case complexity of Quick Sort?" required />
+                <input type="text" id="admin-question-text" placeholder="Enter the question" required />
               </label>
               <label>
                 <span>Multiple-Choice Options (comma-separated)</span>
-                <input type="text" id="admin-question-options" placeholder="O(n), O(n log n), O(n^2), O(log n)" />
+                <input type="text" id="admin-question-options" placeholder="Comma-separated choices (e.g., O(1), O(n), O(n log n))" />
               </label>
               <label>
                 <span>Exact Correct Answer</span>
-                <input type="text" id="admin-question-answer" placeholder="O(n^2)" required />
+                <input type="text" id="admin-question-answer" placeholder="Exact correct answer" required />
               </label>
               <button type="submit" class="btn btn-secondary btn-sm">Add Question</button>
             </form>

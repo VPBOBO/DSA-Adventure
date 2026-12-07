@@ -2446,7 +2446,6 @@ document.addEventListener('DOMContentLoaded', () => {
 (function setupRoleWorkspaces() {
   let activeRoleKey = null;
 
-  // Hide Class Code input during registration when Instructor is selected
   const syncRegRoleFields = () => {
     const roleSel = document.getElementById('reg-role');
     const joinInput = document.getElementById('reg-joincode');
@@ -2460,6 +2459,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (e.target && e.target.id === 'reg-role') syncRegRoleFields();
   });
 
+  // Find the nearest non-tab card container around a form or list
   const findCardBox = (elId) => {
     const el = document.getElementById(elId);
     if (!el) return null;
@@ -2512,12 +2512,27 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   };
 
-  const resetWorkspaceUI = () => {
+  const resetAllPanelsAndNav = () => {
     const oldSubnav = document.getElementById('role-workspace-subnav');
     if (oldSubnav) oldSubnav.remove();
+
     document.querySelectorAll('.nav-btn[data-tab]').forEach((btn) => {
       btn.style.display = '';
     });
+
+    // Clear inline display overrides so normal Student tabs work cleanly after logout/login
+    document.querySelectorAll('.tab-panel, .panel').forEach((el) => {
+      el.style.display = '';
+    });
+  };
+
+  const triggerAdminRefresh = () => {
+    // Click any hidden admin nav tab once or invoke loader so data populates immediately
+    const adminNavBtn = Array.from(document.querySelectorAll('.nav-btn[data-tab]')).find((b) =>
+      (b.getAttribute('data-tab') || '').toLowerCase().includes('admin')
+    );
+    if (adminNavBtn) adminNavBtn.click();
+    
   };
 
   const applyWorkspaceForCurrentUser = () => {
@@ -2527,7 +2542,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!user) {
       if (activeRoleKey !== null) {
         activeRoleKey = null;
-        resetWorkspaceUI();
+        resetAllPanelsAndNav();
       }
       return;
     }
@@ -2535,11 +2550,21 @@ document.addEventListener('DOMContentLoaded', () => {
     const key = `${user.userId || user.username}:${user.role}`;
     if (activeRoleKey === key && document.getElementById('role-workspace-subnav')) return;
     activeRoleKey = key;
-    resetWorkspaceUI();
+    resetAllPanelsAndNav();
+
+    // If STUDENT, ensure student navigation is active and return
+    if (user.role === 'STUDENT') {
+      const firstStudentBtn = document.querySelector('.nav-btn[data-tab="adventure"]') || document.querySelector('.nav-btn[data-tab]');
+      if (firstStudentBtn) firstStudentBtn.click();
+      return;
+    }
 
     if (user.role !== 'INSTRUCTOR' && user.role !== 'ADMIN') return;
 
-    // Show admin/instructor elements and hide student-only navigation tabs
+    // Populate admin/instructor data first while tabs are still reachable
+    triggerAdminRefresh();
+
+    // Reveal admin-marked elements and hide student-only nav tabs
     document.querySelectorAll('[data-role="ADMIN"], .admin-only').forEach((el) => {
       el.style.display = '';
       el.classList.remove('hidden');
@@ -2618,11 +2643,13 @@ document.addEventListener('DOMContentLoaded', () => {
         b.classList.toggle('btn-secondary', !active);
       });
 
-      // Keep admin tab sections visible and hide student tab sections
+      // Show every tab-panel that contains at least one admin/instructor element; hide pure student tab-panels
       document.querySelectorAll('.tab-panel').forEach((p) => {
-        const isAdminTab = p.id.toLowerCase().includes('admin');
-        p.style.display = isAdminTab ? 'block' : 'none';
-        if (isAdminTab) p.classList.remove('hidden');
+        const hasAdminContent =
+          p.id.toLowerCase().includes('admin') ||
+          Boolean(p.querySelector('[id^="admin-"], #create-class-form, #create-game-form, #create-quiz-form, #create-topic-form, #add-question-form'));
+        p.style.display = hasAdminContent ? 'block' : 'none';
+        if (hasAdminContent) p.classList.remove('hidden');
       });
 
       if (user.role === 'INSTRUCTOR') {
@@ -2681,10 +2708,6 @@ document.addEventListener('DOMContentLoaded', () => {
     subnav.querySelectorAll('[data-subview]').forEach((btn) => {
       btn.addEventListener('click', () => activateSubView(btn.getAttribute('data-subview')));
     });
-
-    // Trigger existing admin data loaders if available
-    if (typeof loadAdminData === 'function') loadAdminData().catch?.(() => {});
-    if (typeof loadAdminDashboard === 'function') loadAdminDashboard().catch?.(() => {});
 
     activateSubView(views[0].id);
   };

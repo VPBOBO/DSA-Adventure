@@ -12,6 +12,7 @@ router.patch('/classes/:classroomId/weights', adminController.updateClassroomWei
 router.delete('/classes/:classroomId', adminController.deleteClassroom);
 router.get('/classes/:classroomId/gradebook', adminController.getClassroomGradebook);
 router.get('/classes/:classroomId/gradebook.csv', adminController.exportClassroomGradebookCsv);
+router.post('/classes/:classroomId/enroll', adminController.enrollStudentInClassroom);
 
 // Games
 router.get('/games', adminController.listGames);

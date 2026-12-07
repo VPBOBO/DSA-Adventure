@@ -353,4 +353,58 @@ class ClassroomService {
   }
 }
 
+
+const _origGetClassroomGradebook = ClassroomService.getClassroomGradebook.bind(ClassroomService);
+ClassroomService.getClassroomGradebook = async function (classroomId) {
+  const gb = await _origGetClassroomGradebook(classroomId);
+  const list = gb.students || gb.rows || [];
+  const hasMissions = (gb.games || []).length > 0;
+  const hasQuizzes = (gb.quizzes || []).length > 0;
+  const mWeight = Number(gb.classroom?.missionWeight ?? gb.classroom?.mission_weight ?? 50);
+  const qWeight = Number(gb.classroom?.quizWeight ?? gb.classroom?.quiz_weight ?? 50);
+
+  list.forEach((s) => {
+    const mAvg = s.missionAverage ?? s.missionAvg ?? null;
+    const qAvg = s.quizAverage ?? s.quizAvg ?? null;
+    let fixedOverall = null;
+
+    if (!hasMissions && !hasQuizzes) {
+      fixedOverall = null;
+    } else if (hasMissions && !hasQuizzes) {
+      fixedOverall = mAvg !== null ? Number(Number(mAvg).toFixed(1)) : 0;
+    } else if (!hasMissions && hasQuizzes) {
+      fixedOverall = qAvg !== null ? Number(Number(qAvg).toFixed(1)) : 0;
+    } else if (mWeight + qWeight > 0) {
+      const mVal = mAvg !== null ? Number(mAvg) : 0;
+      const qVal = qAvg !== null ? Number(qAvg) : 0;
+      fixedOverall = Number((((mVal * mWeight) + (qVal * qWeight)) / (mWeight + qWeight)).toFixed(1));
+    }
+
+    if (s.overallGrade !== undefined) s.overallGrade = fixedOverall;
+    if (s.overall_grade !== undefined) s.overall_grade = fixedOverall;
+    s.overallGrade = fixedOverall;
+
+    if (fixedOverall === null) s.standingLabel = 'No Grades Yet';
+    else if (fixedOverall >= 90) s.standingLabel = 'Excellent';
+    else if (fixedOverall >= 75) s.standingLabel = 'Passing';
+    else s.standingLabel = 'Needs Attention';
+  });
+
+  list.sort((a, b) => {
+    const ga = a.overallGrade === null ? -1 : a.overallGrade;
+    const gbScore = b.overallGrade === null ? -1 : b.overallGrade;
+    if (gbScore !== ga) return gbScore - ga;
+    const pa = Number(a.classroomPoints ?? a.classroom_points ?? 0);
+    const pb = Number(b.classroomPoints ?? b.classroom_points ?? 0);
+    if (pb !== pa) return pb - pa;
+    return String(a.name || '').localeCompare(String(b.name || ''));
+  });
+
+  list.forEach((s, idx) => {
+    s.rank = idx + 1;
+  });
+
+  return gb;
+};
+
 module.exports = ClassroomService;

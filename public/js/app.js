@@ -1879,3 +1879,117 @@ initSession();
     }, 0);
   });
 });
+
+
+// Instructor Scoreboard Search, Category Filter & Direct Student Selector
+function initInstructorSearchAndEnroll() {
+  if (document.getElementById('instructor-tools-bar')) return;
+
+  const gbContainer = document.getElementById('admin-gradebook') || document.getElementById('gradebook-table')?.parentElement;
+  if (gbContainer) {
+    const bar = document.createElement('div');
+    bar.id = 'instructor-tools-bar';
+    bar.className = 'inline-controls';
+    bar.style.cssText = 'margin:0.75rem 0; flex-wrap:wrap; gap:0.5rem;';
+    bar.innerHTML = `
+      <input type="text" id="gb-student-search" placeholder="Search student by name or username..." style="min-width:220px;" />
+      <select id="gb-standing-filter">
+        <option value="ALL">All Class Standings</option>
+        <option value="EXCELLENT">Excellent (90%+)</option>
+        <option value="PASSING">Passing (75% - 89%)</option>
+        <option value="NEEDS_ATTENTION">Needs Attention (&lt; 75%)</option>
+        <option value="NO_GRADES">No Grades Yet</option>
+      </select>
+      <select id="gb-enroll-student-select" style="min-width:210px;">
+        <option value="">Select student to enroll...</option>
+      </select>
+      <button type="button" id="gb-enroll-student-btn" class="btn btn-primary btn-sm">Add to Classroom</button>
+    `;
+    gbContainer.prepend(bar);
+
+    const filterGradebookRows = () => {
+      const q = (document.getElementById('gb-student-search')?.value || '').trim().toLowerCase();
+      const cat = document.getElementById('gb-standing-filter')?.value || 'ALL';
+      gbContainer.querySelectorAll('tbody tr').forEach((tr) => {
+        const text = tr.textContent.toLowerCase();
+        const matchesQuery = !q || text.includes(q);
+        const pctMatch = tr.textContent.match(/(\d+(?:\.\d+)?)%/g);
+        const lastPct = pctMatch ? parseFloat(pctMatch[pctMatch.length - 1]) : null;
+        let matchesCat = true;
+        if (cat === 'EXCELLENT') matchesCat = lastPct !== null && lastPct >= 90;
+        else if (cat === 'PASSING') matchesCat = lastPct !== null && lastPct >= 75 && lastPct < 90;
+        else if (cat === 'NEEDS_ATTENTION') matchesCat = lastPct !== null && lastPct < 75;
+        else if (cat === 'NO_GRADES') matchesCat = lastPct === null || text.includes('n/a') || text.includes('no grades');
+        tr.style.display = matchesQuery && matchesCat ? '' : 'none';
+      });
+    };
+
+    document.getElementById('gb-student-search')?.addEventListener('input', filterGradebookRows);
+    document.getElementById('gb-standing-filter')?.addEventListener('change', filterGradebookRows);
+
+    const refreshStudentDropdown = async () => {
+      try {
+        const users = await api('/admin/users');
+        const sel = document.getElementById('gb-enroll-student-select');
+        if (!sel || !Array.isArray(users)) return;
+        const students = users.filter((u) => u.role === 'STUDENT' && u.isActive !== false && u.is_active !== false);
+        sel.innerHTML = '<option value="">Select student to enroll...</option>' +
+          students.map((s) => `<option value="${s.userId ?? s.user_id}">${s.name} (@${s.username})</option>`).join('');
+      } catch (_) {}
+    };
+
+    refreshStudentDropdown();
+
+    document.getElementById('gb-enroll-student-btn')?.addEventListener('click', async () => {
+      const classSelect = document.getElementById('admin-gradebook-class') || document.getElementById('gradebook-class-select');
+      const classroomId = classSelect?.value;
+      const userId = document.getElementById('gb-enroll-student-select')?.value;
+      if (!classroomId) return showToast('Select a classroom first.');
+      if (!userId) return showToast('Select a student to enroll.');
+      try {
+        const res = await api(`/admin/classes/${classroomId}/enroll`, {
+          method: 'POST',
+          body: JSON.stringify({ userId: Number(userId) }),
+        });
+        showToast(res.message || 'Student enrolled.');
+        classSelect.dispatchEvent(new Event('change'));
+      } catch (err) {
+        showToast(err.message);
+      }
+    });
+  }
+
+  const usersContainer = document.getElementById('admin-users-list');
+  if (usersContainer && !document.getElementById('admin-user-search')) {
+    const uBar = document.createElement('div');
+    uBar.className = 'inline-controls';
+    uBar.style.cssText = 'margin-bottom:0.75rem; gap:0.5rem;';
+    uBar.innerHTML = `
+      <input type="text" id="admin-user-search" placeholder="Search users by name or username..." style="min-width:220px;" />
+      <select id="admin-user-role-filter">
+        <option value="ALL">All Roles</option>
+        <option value="STUDENT">Students Only</option>
+        <option value="ADMIN">Instructors / Admins Only</option>
+      </select>
+    `;
+    usersContainer.parentElement?.insertBefore(uBar, usersContainer);
+
+    const filterUsers = () => {
+      const q = (document.getElementById('admin-user-search')?.value || '').trim().toLowerCase();
+      const role = document.getElementById('admin-user-role-filter')?.value || 'ALL';
+      Array.from(usersContainer.children).forEach((item) => {
+        const text = item.textContent.toLowerCase();
+        const matchText = !q || text.includes(q);
+        const matchRole = role === 'ALL' || (role === 'STUDENT' && text.includes('student')) || (role === 'ADMIN' && text.includes('admin'));
+        item.style.display = matchText && matchRole ? '' : 'none';
+      });
+    };
+
+    document.getElementById('admin-user-search')?.addEventListener('input', filterUsers);
+    document.getElementById('admin-user-role-filter')?.addEventListener('change', filterUsers);
+  }
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  setTimeout(initInstructorSearchAndEnroll, 400);
+});

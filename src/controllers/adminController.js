@@ -452,3 +452,29 @@ exports.cleanAppSlate = async (req, res, next) => {
     client.release();
   }
 };
+
+exports.enrollStudentInClassroom = async (req, res, next) => {
+  try {
+    const classroomId = Number(req.params.classroomId);
+    const userId = Number(req.body.userId);
+    if (!classroomId || !userId) {
+      return res.status(400).json({ error: 'Classroom ID and Student ID are required.' });
+    }
+    const { rows: userRows } = await pool.query(
+      "SELECT user_id, name, role FROM users WHERE user_id = $1 AND role = 'STUDENT'",
+      [userId]
+    );
+    if (userRows.length === 0) {
+      return res.status(404).json({ error: 'Student account not found.' });
+    }
+    await pool.query(
+      `INSERT INTO class_enrollments (classroom_id, user_id, classroom_points)
+       VALUES ($1, $2, 0)
+       ON CONFLICT (classroom_id, user_id) DO NOTHING`,
+      [classroomId, userId]
+    );
+    res.json({ message: `Enrolled ${userRows[0].name} into the classroom.` });
+  } catch (err) {
+    next(err);
+  }
+};

@@ -2,6 +2,7 @@ const state = {
   token: localStorage.getItem('dsa_token') || null,
   user: null,
   topics: [],
+  topicProgress: [],
   selectedTopicId: null,
   dataset: [],
   vizSteps: [],
@@ -117,6 +118,8 @@ document.getElementById('register-form').addEventListener('submit', async (e) =>
 document.getElementById('logout-btn').addEventListener('click', () => {
   state.token = null;
   state.user = null;
+  state.topicProgress = [];
+  state.selectedTopicId = null;
   localStorage.removeItem('dsa_token');
   document.getElementById('app-shell').classList.add('hidden');
   document.getElementById('login-view').classList.remove('hidden');
@@ -192,8 +195,26 @@ function switchTab(tabId) {
   });
 }
 
+function updateMarkCompleteButton() {
+  const btn = document.getElementById('mark-complete-btn');
+  if (!btn) return;
+  if (!state.selectedTopicId || !state.user || state.user.role !== 'STUDENT') {
+    btn.disabled = false;
+    btn.textContent = 'Mark Completed (+20 XP)';
+    return;
+  }
+  const prog = (state.topicProgress || []).find((p) => p.topicId === state.selectedTopicId);
+  const isCompleted = prog && prog.status === 'COMPLETED';
+  btn.disabled = Boolean(isCompleted);
+  btn.textContent = isCompleted ? 'Completed' : 'Mark Completed (+20 XP)';
+}
+
 function updateHud(summary) {
   if (!summary) return;
+  if (Array.isArray(summary.topicProgress)) {
+    state.topicProgress = summary.topicProgress;
+    updateMarkCompleteButton();
+  }
   if (summary.adventure) {
     document.getElementById('hud-adv-level').textContent = summary.adventure.level;
     document.getElementById('hud-adv-rank').textContent = summary.adventure.rankTitle;
@@ -737,6 +758,7 @@ async function loadTopics() {
 async function openTopicDetails(topicId) {
   try {
     state.selectedTopicId = topicId;
+    updateMarkCompleteButton();
     const data = await api(`/topics/${topicId}`);
     document.getElementById('topic-detail-card').classList.remove('hidden');
     document.getElementById('detail-topic-title').textContent = data.topic.title;
@@ -780,20 +802,24 @@ async function openTopicDetails(topicId) {
 }
 
 document.getElementById('mark-complete-btn').addEventListener('click', async () => {
-  if (!state.selectedTopicId || state.user.role !== 'STUDENT') return;
+  const btn = document.getElementById('mark-complete-btn');
+  if (!state.selectedTopicId || state.user.role !== 'STUDENT' || btn.disabled) return;
   try {
     const summary = await api('/progress', {
       method: 'PATCH',
       body: JSON.stringify({
         topicId: state.selectedTopicId,
         status: 'COMPLETED',
-        points: 20,
       }),
     });
     updateHud(summary);
     loadStudentProgress();
     loadAdventureHub();
-    showToast('Topic marked complete (+20 XP).');
+    showToast(
+      summary.pointsAwarded > 0
+        ? `Topic marked complete (+${summary.pointsAwarded} Adventure XP).`
+        : 'Topic already completed.'
+    );
   } catch (err) {
     showToast(err.message);
   }
@@ -904,9 +930,14 @@ document.getElementById('run-viz-btn').addEventListener('click', async () => {
     state.vizIndex = 0;
     renderVizStep();
     if (state.user.role === 'STUDENT') {
+      if (res.progressSummary) updateHud(res.progressSummary);
       loadStudentProgress();
       loadAdventureHub();
-      showToast('Trace ready (+10 XP).');
+      showToast(
+        res.pointsAwarded > 0
+          ? `Trace ready (+${res.pointsAwarded} Adventure XP).`
+          : 'Trace ready.'
+      );
     }
   } catch (err) {
     showToast(err.message);

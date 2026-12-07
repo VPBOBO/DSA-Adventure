@@ -60,27 +60,56 @@ exports.getProgress = async (req, res, next) => {
 
 exports.updateProgress = async (req, res, next) => {
   try {
-    const { topicId, status, points } = req.body;
-    if (points && Number(points) > 0) {
-      await ProgressService.awardAdventurePoints(
-        req.user.userId,
-        Number(points),
-        Number(topicId),
-        status || 'IN_PROGRESS'
-      );
-      if (status === 'COMPLETED') {
+    const topicId = Number(req.body.topicId);
+    const status = req.body.status;
+    const allowedStatuses = ['NOT_STARTED', 'IN_PROGRESS', 'COMPLETED'];
+
+    if (!Number.isInteger(topicId) || topicId <= 0) {
+      return res.status(400).json({ error: 'Valid topicId is required.' });
+    }
+    if (!allowedStatuses.includes(status)) {
+      return res.status(400).json({ error: 'Invalid progress status.' });
+    }
+
+    const { rows: topicRows } = await pool.query(
+      'SELECT topic_id FROM topics WHERE topic_id = $1',
+      [topicId]
+    );
+    if (topicRows.length === 0) {
+      return res.status(404).json({ error: 'Topic not found.' });
+    }
+
+    const { rows: existingRows } = await pool.query(
+      'SELECT status FROM progress WHERE user_id = $1 AND topic_id = $2',
+      [req.user.userId, topicId]
+    );
+    const previousStatus = existingRows[0]?.status || 'NOT_STARTED';
+    let pointsAwarded = 0;
+
+    if (status === 'COMPLETED' && previousStatus !== 'COMPLETED') {
+      if (req.user.role === 'STUDENT') {
+        pointsAwarded = 20;
+        await ProgressService.awardAdventurePoints(
+          req.user.userId,
+          pointsAwarded,
+          topicId,
+          'COMPLETED'
+        );
         await ProgressService.awardBadge(
           req.user.userId,
           'QUEST_SCHOLAR',
-          'Story Quest Scholar',
-          'Completed an Adventure Story Quest topic.'
+          'Topic Scholar',
+          'Completed a DSA topic in Practice Mode.'
         );
+      } else {
+        await ProgressService.updateTopicProgress(req.user.userId, topicId, 'COMPLETED');
       }
-    } else if (status) {
-      await ProgressService.updateTopicProgress(req.user.userId, Number(topicId), status);
+    } else if (previousStatus !== 'COMPLETED') {
+      await ProgressService.updateTopicProgress(req.user.userId, topicId, status);
     }
+
     const summary = await ProgressService.getStudentSummary(req.user.userId);
-    res.json(summary);
+    res.json({ ...summary, pointsAwarded });
   } catch (err) {
     next(err);
   }

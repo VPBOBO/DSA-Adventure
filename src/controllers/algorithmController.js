@@ -39,22 +39,44 @@ exports.runVisualization = async (req, res, next) => {
     const { algorithmName, dataset, target, topicId } = req.body;
     const output = AlgorithmService.runVisualization(algorithmName, dataset, target);
 
+    let pointsAwarded = 0;
+    let progressSummary = null;
+
     if (req.user && req.user.role === 'STUDENT') {
-      await ProgressService.awardAdventurePoints(
+      const algoSlug = String(output.algorithm || algorithmName)
+        .trim()
+        .toUpperCase()
+        .replace(/[^A-Z0-9]+/g, '_')
+        .replace(/^_|_$/g, '');
+      const badgeCode = `LAB_VIZ_${algoSlug}`;
+
+      const newlyEarnedBadge = await ProgressService.awardBadge(
         req.user.userId,
-        10,
-        topicId ? Number(topicId) : null,
-        topicId ? 'IN_PROGRESS' : null
+        badgeCode,
+        `Lab Trace: ${output.algorithm}`,
+        `Visualized ${output.algorithm} step-by-step in the Algorithm Lab.`
       );
-      await ProgressService.awardBadge(
-        req.user.userId,
-        'LAB_EXPLORER',
-        'Lab Visualizer',
-        'Ran a step-by-step algorithm trace in the Algorithm Lab.'
-      );
+
+      if (newlyEarnedBadge) {
+        pointsAwarded = 10;
+        const parsedTopicId = topicId ? Number(topicId) : null;
+        const validTopicId = Number.isInteger(parsedTopicId) && parsedTopicId > 0 ? parsedTopicId : null;
+        await ProgressService.awardAdventurePoints(
+          req.user.userId,
+          pointsAwarded,
+          validTopicId,
+          validTopicId ? 'IN_PROGRESS' : null
+        );
+      }
+
+      progressSummary = await ProgressService.getStudentSummary(req.user.userId);
     }
 
-    res.json(output);
+    res.json({
+      ...output,
+      pointsAwarded,
+      progressSummary,
+    });
   } catch (err) {
     next(err);
   }

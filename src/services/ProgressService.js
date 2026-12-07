@@ -67,16 +67,16 @@ class ProgressService {
         await this.awardBadge(
           userId,
           'ADVENTURE_100',
-          'Century Pathfinder',
-          'Earned 100+ Adventure XP across Story Quests, Lab Runs, and Arena Trials.'
+          '100 XP Milestone',
+          'Earned 100+ Practice XP across topics, lab traces, and challenges.'
         );
       }
       if (newAdvPts >= 250) {
         await this.awardBadge(
           userId,
           'ADVENTURE_250',
-          'Algorithm Ranger',
-          'Reached 250+ Adventure XP in self-guided exploration.'
+          '250 XP Milestone',
+          'Reached 250+ Practice XP in self-guided study and challenges.'
         );
       }
     }
@@ -97,7 +97,7 @@ class ProgressService {
       } else {
         const progress = Progress.fromRow(existing[0]);
         progress.addPoints(pts);
-        if (newStatus) progress.updateProgress(newStatus);
+        if (newStatus && progress.status !== 'COMPLETED') progress.updateProgress(newStatus);
         await pool.query(
           `UPDATE progress SET status = $1, points = $2 WHERE progress_id = $3`,
           [progress.status, progress.points, progress.progressId]
@@ -181,7 +181,10 @@ class ProgressService {
       `INSERT INTO progress (user_id, topic_id, status, points)
        VALUES ($1, $2, $3, 0)
        ON CONFLICT (user_id, topic_id)
-       DO UPDATE SET status = EXCLUDED.status
+       DO UPDATE SET status = CASE
+         WHEN progress.status = 'COMPLETED' THEN 'COMPLETED'
+         ELSE EXCLUDED.status
+       END
        RETURNING *`,
       [userId, topicId, status]
     );
@@ -190,8 +193,8 @@ class ProgressService {
       await this.awardBadge(
         userId,
         'QUEST_SCHOLAR',
-        'Story Quest Scholar',
-        'Completed an Adventure Story Quest topic.'
+        'Topic Scholar',
+        'Completed a DSA topic in Practice Mode.'
       );
     }
 

@@ -2284,3 +2284,140 @@ function initMultiClassAndScoreboard() {
 document.addEventListener('DOMContentLoaded', () => {
   setTimeout(initMultiClassAndScoreboard, 650);
 });
+
+
+// Bulk Multi-Student Enrollment Drawer (works alongside single-student dropdown & Class Code self-join)
+function initBulkEnrollDrawer() {
+  if (document.getElementById('gb-bulk-enroll-toggle')) return;
+
+  const toolsBar = document.getElementById('instructor-tools-bar');
+  const classSelect = document.getElementById('admin-gradebook-class') || document.getElementById('gradebook-class-select');
+  if (!toolsBar || !classSelect) return;
+
+  const toggleBtn = document.createElement('button');
+  toggleBtn.type = 'button';
+  toggleBtn.id = 'gb-bulk-enroll-toggle';
+  toggleBtn.className = 'btn btn-secondary btn-sm';
+  toggleBtn.textContent = 'Bulk Enroll...';
+  toolsBar.appendChild(toggleBtn);
+
+  const drawer = document.createElement('div');
+  drawer.id = 'gb-bulk-enroll-drawer';
+  drawer.style.cssText =
+    'display:none; margin:0.5rem 0 1rem 0; padding:0.9rem; border:1px solid var(--border); border-radius:8px; background:var(--surface-alt);';
+  drawer.innerHTML = `
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem; margin-bottom:0.65rem;">
+      <strong>Select Multiple Students to Enroll</strong>
+      <div class="inline-controls" style="gap:0.4rem; flex-wrap:wrap;">
+        <input type="text" id="bulk-enroll-search" placeholder="Filter students..." style="min-width:190px;" />
+        <button type="button" id="bulk-select-all-btn" class="btn btn-secondary btn-sm">Select All Unenrolled</button>
+        <button type="button" id="bulk-clear-btn" class="btn btn-secondary btn-sm">Clear</button>
+      </div>
+    </div>
+    <div id="bulk-enroll-list" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:0.45rem; max-height:220px; overflow-y:auto; padding:0.25rem 0;"></div>
+    <div style="display:flex; justify-content:flex-end; gap:0.5rem; margin-top:0.75rem;">
+      <button type="button" id="bulk-cancel-btn" class="btn btn-secondary btn-sm">Close</button>
+      <button type="button" id="bulk-submit-btn" class="btn btn-primary btn-sm">Enroll Selected Students</button>
+    </div>
+  `;
+  toolsBar.insertAdjacentElement('afterend', drawer);
+
+  const renderChecklist = async () => {
+    const classroomId = classSelect.value;
+    const listEl = document.getElementById('bulk-enroll-list');
+    if (!listEl) return;
+    if (!classroomId) {
+      listEl.innerHTML = '<p class="muted">Select a classroom first.</p>';
+      return;
+    }
+
+    try {
+      const [users, gb] = await Promise.all([
+        api('/admin/users'),
+        api(`/admin/classes/${classroomId}/gradebook`),
+      ]);
+      const enrolledIds = new Set((gb.students || gb.rows || []).map((s) => Number(s.userId ?? s.user_id)));
+      const students = (Array.isArray(users) ? users : []).filter(
+        (u) => u.role === 'STUDENT' && u.isActive !== false && u.is_active !== false
+      );
+
+      if (students.length === 0) {
+        listEl.innerHTML = '<p class="muted">No student accounts registered yet.</p>';
+        return;
+      }
+
+      listEl.innerHTML = students
+        .map((s) => {
+          const uid = Number(s.userId ?? s.user_id);
+          const already = enrolledIds.has(uid);
+          return `
+            <label class="list-item" data-student-label="${(s.name + ' ' + s.username).toLowerCase()}" style="cursor:${already ? 'default' : 'pointer'}; gap:0.5rem; justify-content:flex-start; opacity:${already ? '0.65' : '1'};">
+              <input type="checkbox" class="bulk-student-cb" value="${uid}" ${already ? 'checked disabled' : ''} />
+              <span><strong>${s.name}</strong> <small class="muted">(@${s.username})</small>${already ? ' <span class="pill">Enrolled</span>' : ''}</span>
+            </label>
+          `;
+        })
+        .join('');
+    } catch (err) {
+      listEl.innerHTML = `<p class="muted">${err.message}</p>`;
+    }
+  };
+
+  toggleBtn.addEventListener('click', () => {
+    const opening = drawer.style.display === 'none';
+    drawer.style.display = opening ? 'block' : 'none';
+    if (opening) renderChecklist();
+  });
+
+  document.getElementById('bulk-cancel-btn')?.addEventListener('click', () => {
+    drawer.style.display = 'none';
+  });
+
+  document.getElementById('bulk-enroll-search')?.addEventListener('input', (e) => {
+    const q = e.target.value.trim().toLowerCase();
+    drawer.querySelectorAll('[data-student-label]').forEach((lbl) => {
+      lbl.style.display = !q || lbl.getAttribute('data-student-label').includes(q) ? '' : 'none';
+    });
+  });
+
+  document.getElementById('bulk-select-all-btn')?.addEventListener('click', () => {
+    drawer.querySelectorAll('.bulk-student-cb:not(:disabled)').forEach((cb) => {
+      if (cb.closest('label')?.style.display !== 'none') cb.checked = true;
+    });
+  });
+
+  document.getElementById('bulk-clear-btn')?.addEventListener('click', () => {
+    drawer.querySelectorAll('.bulk-student-cb:not(:disabled)').forEach((cb) => {
+      cb.checked = false;
+    });
+  });
+
+  document.getElementById('bulk-submit-btn')?.addEventListener('click', async () => {
+    const classroomId = classSelect.value;
+    if (!classroomId) return showToast('Select a classroom first.');
+    const selectedIds = Array.from(drawer.querySelectorAll('.bulk-student-cb:checked:not(:disabled)')).map((cb) =>
+      Number(cb.value)
+    );
+    if (selectedIds.length === 0) return showToast('Check at least one unenrolled student.');
+
+    try {
+      const res = await api(`/admin/classes/${classroomId}/enroll`, {
+        method: 'POST',
+        body: JSON.stringify({ userIds: selectedIds }),
+      });
+      showToast(res.message || 'Students enrolled.');
+      drawer.style.display = 'none';
+      classSelect.dispatchEvent(new Event('change'));
+    } catch (err) {
+      showToast(err.message);
+    }
+  });
+
+  classSelect.addEventListener('change', () => {
+    if (drawer.style.display !== 'none') renderChecklist();
+  });
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  setTimeout(initBulkEnrollDrawer, 800);
+});

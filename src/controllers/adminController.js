@@ -456,24 +456,39 @@ exports.cleanAppSlate = async (req, res, next) => {
 exports.enrollStudentInClassroom = async (req, res, next) => {
   try {
     const classroomId = Number(req.params.classroomId);
-    const userId = Number(req.body.userId);
-    if (!classroomId || !userId) {
-      return res.status(400).json({ error: 'Classroom ID and Student ID are required.' });
+    const rawIds = Array.isArray(req.body.userIds)
+      ? req.body.userIds
+      : req.body.userId !== undefined
+      ? [req.body.userId]
+      : [];
+    const ids = Array.from(new Set(rawIds.map(Number).filter((id) => Number.isInteger(id) && id > 0)));
+
+    if (!classroomId || ids.length === 0) {
+      return res.status(400).json({ error: 'Classroom ID and at least one Student ID are required.' });
     }
+
     const { rows: userRows } = await pool.query(
-      "SELECT user_id, name, role FROM users WHERE user_id = $1 AND role = 'STUDENT'",
-      [userId]
+      "SELECT user_id, name FROM users WHERE user_id = ANY($1::int[]) AND role = 'STUDENT'",
+      [ids]
     );
     if (userRows.length === 0) {
-      return res.status(404).json({ error: 'Student account not found.' });
+      return res.status(404).json({ error: 'No matching student accounts found.' });
     }
-    await pool.query(
-      `INSERT INTO class_enrollments (classroom_id, user_id, classroom_points)
-       VALUES ($1, $2, 0)
-       ON CONFLICT (classroom_id, user_id) DO NOTHING`,
-      [classroomId, userId]
-    );
-    res.json({ message: `Enrolled ${userRows[0].name} into the classroom.` });
+
+    for (const u of userRows) {
+      await pool.query(
+        `INSERT INTO class_enrollments (classroom_id, user_id, classroom_points)
+         VALUES ($1, $2, 0)
+         ON CONFLICT (classroom_id, user_id) DO NOTHING`,
+        [classroomId, u.user_id]
+      );
+    }
+
+    const msg =
+      userRows.length === 1
+        ? `Enrolled ${userRows[0].name} into the classroom.`
+        : `Enrolled ${userRows.length} students into the classroom.`;
+    res.json({ message: msg, enrolledCount: userRows.length });
   } catch (err) {
     next(err);
   }

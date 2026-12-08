@@ -24,17 +24,41 @@ A full-stack Data Structures and Algorithms learning platform built with Node.js
 - **Auth:** JWT (`jsonwebtoken`), `bcryptjs`
 - **Frontend:** Vanilla HTML, CSS, and JavaScript in `public/`
 
-## Local Setup
+## Quick Start
+
+### Option 1: Docker Compose (Windows, macOS, Linux)
+
+Requires Docker Desktop (Windows/macOS) or Docker Engine with Compose (Linux). No local Node.js or PostgreSQL installation needed.
+
+1. Build and start the app and PostgreSQL containers:
+   ```bash
+   docker compose up --build
+   ```
+   On first boot, the container creates the database tables and seeds the demo accounts and sample classroom automatically.
+
+2. Open `http://localhost:3000`.
+
+Useful container commands:
+- Run in the background: `docker compose up -d --build`
+- Switch to clean curriculum-only seed: `docker compose exec app npm run db:clean`
+- Reset demo data back to defaults: `docker compose exec app npm run db:reset`
+- Stop containers (keeps database volume): `docker compose down`
+- Stop containers and wipe database volume: `docker compose down -v`
+
+### Option 2: Local Node.js & PostgreSQL
+
+Requires Node.js 18+ and a running PostgreSQL server.
 
 1. Install packages:
    ```bash
    npm install
    ```
 
-2. Copy `.env.example` to `.env` and set your database credentials:
+2. Copy `.env.example` to `.env` and set your PostgreSQL credentials:
    ```bash
    cp .env.example .env
    ```
+   On Windows Command Prompt, use `copy .env.example .env`.
 
 3. Create and seed the PostgreSQL tables (see [DATABASE.md](./DATABASE.md) for details):
    - Full demo setup (sample student, `DSA-2026` section, labs, quiz, and admin):
@@ -60,7 +84,9 @@ A full-stack Data Structures and Algorithms learning platform built with Node.js
    ```
    Visit `http://localhost:3000`.
 
-## Demo Logins (`npm run db:reset`)
+## Demo Logins
+
+Available automatically on first `docker compose up` or after running `npm run db:reset`:
 
 | Role | Username | Password | Details |
 | --- | --- | --- | --- |
@@ -91,7 +117,10 @@ A full-stack Data Structures and Algorithms learning platform built with Node.js
 ├── ARCHITECTURE.md
 ├── CHANGELOG.md
 ├── DATABASE.md
+├── Dockerfile
+├── docker-compose.yml
 ├── README.md
+├── .dockerignore
 ├── .env.example
 └── package.json
 ```

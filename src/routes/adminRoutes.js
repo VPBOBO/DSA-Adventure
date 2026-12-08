@@ -33,6 +33,7 @@ router.delete('/topics/:topicId', requireRole('ADMIN'), adminController.deleteTo
 
 // Quizzes & Questions
 router.post('/quizzes', adminController.createQuiz);
+router.post('/quizzes/:quizId/duplicate', adminController.duplicateQuiz);
 router.delete('/quizzes/:quizId', adminController.deleteQuiz);
 router.post('/questions', adminController.createQuestion);
 

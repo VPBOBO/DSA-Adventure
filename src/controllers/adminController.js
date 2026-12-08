@@ -347,8 +347,8 @@ exports.getOverviewReports = async (req, res, next) => {
   try {
     const [attemptsRes, gameSubsRes, progressRes, feedbackRes] = await Promise.all([
       _pool.query(
-        `SELECT qa.attempt_id, u.name AS student_name, u.username, q.title AS quiz_title, q.mode,
-                c.title AS classroom_title, qa.score, qa.instructor_override_score, qa.instructor_note, qa.date_taken
+        `SELECT qa.attempt_id, qa.classroom_id, u.name AS student_name, u.username, q.title AS quiz_title, q.mode,
+                c.title AS classroom_title, c.section, qa.score, qa.instructor_override_score, qa.instructor_note, qa.date_taken
          FROM quiz_attempts qa
          JOIN users u ON u.user_id = qa.user_id
          JOIN quizzes q ON q.quiz_id = qa.quiz_id
@@ -356,8 +356,8 @@ exports.getOverviewReports = async (req, res, next) => {
          ORDER BY qa.date_taken DESC LIMIT 25`
       ),
       _pool.query(
-        `SELECT gs.submission_id, u.name AS student_name, g.title AS game_title, g.mode, g.max_points,
-                c.title AS classroom_title, gs.student_answer, gs.is_correct, gs.score,
+        `SELECT gs.submission_id, gs.classroom_id, u.name AS student_name, g.title AS game_title, g.mode, g.max_points,
+                c.title AS classroom_title, c.section, gs.student_answer, gs.is_correct, gs.score,
                 gs.instructor_override_score, gs.instructor_note, gs.points_awarded, gs.submitted_at
          FROM game_submissions gs
          JOIN users u ON u.user_id = gs.user_id
@@ -673,7 +673,7 @@ exports.getOverviewReports = async (req, res, next) => {
            JOIN classrooms c ON c.classroom_id = gs.classroom_id
            JOIN users u ON u.user_id = gs.user_id
            WHERE c.instructor_id = $1
-           ORDER BY gs.submitted_at DESC`,
+           ORDER BY gs.submitted_at DESC LIMIT 200`,
           [req.user.userId]
         ),
         _pool.query(
@@ -683,7 +683,7 @@ exports.getOverviewReports = async (req, res, next) => {
            JOIN classrooms c ON c.classroom_id = qa.classroom_id
            JOIN users u ON u.user_id = qa.user_id
            WHERE c.instructor_id = $1
-           ORDER BY qa.date_taken DESC`,
+           ORDER BY qa.date_taken DESC LIMIT 200`,
           [req.user.userId]
         ),
       ]);
@@ -699,4 +699,246 @@ exports.getOverviewReports = async (req, res, next) => {
     }
   }
   return _origGetReports(req, res, next);
+};
+
+
+// Ownership helper & duplicateQuiz endpoint
+async function assertInstructorOwnsClassroom(req, classroomId) {
+  if (req.user?.role !== 'INSTRUCTOR') return;
+  const { rows } = await _pool.query(
+    'SELECT 1 FROM classrooms WHERE classroom_id = $1 AND instructor_id = $2',
+    [Number(classroomId), req.user.userId]
+  );
+  if (rows.length === 0) {
+    throw Object.assign(new Error('You do not have permission to access or modify this classroom.'), { status: 403 });
+  }
+}
+
+exports.duplicateQuiz = async (req, res, next) => {
+  const client = await pool.connect();
+  try {
+    const sourceQuizId = Number(req.params.quizId);
+    const targetClassroomId = Number(req.body.classroomId);
+    if (!sourceQuizId || !targetClassroomId) {
+      return res.status(400).json({ error: 'Source quiz ID and target classroom ID are required.' });
+    }
+    await assertInstructorOwnsClassroom(req, targetClassroomId);
+
+    const { rows: srcRows } = await client.query('SELECT * FROM quizzes WHERE quiz_id = $1', [sourceQuizId]);
+    if (srcRows.length === 0) return res.status(404).json({ error: 'Source quiz not found.' });
+    const src = srcRows[0];
+    if (req.user?.role === 'INSTRUCTOR' && src.classroom_id) {
+      await assertInstructorOwnsClassroom(req, src.classroom_id);
+    }
+
+    await client.query('BEGIN');
+    const newTitle = (req.body.title && String(req.body.title).trim()) || src.title;
+    const { rows: createdRows } = await client.query(
+      `INSERT INTO quizzes (topic_id, mode, classroom_id, title, max_points, grading_policy, due_at)
+       VALUES ($1, 'classroom', $2, $3, $4, $5, $6)
+       RETURNING *`,
+      [src.topic_id, targetClassroomId, newTitle, src.max_points, src.grading_policy, src.due_at]
+    );
+    const newQuiz = createdRows[0];
+
+    const { rows: qRows } = await client.query(
+      'SELECT question_text, options_json, correct_answer FROM questions WHERE quiz_id = $1 ORDER BY question_id ASC',
+      [sourceQuizId]
+    );
+    for (const q of qRows) {
+      await client.query(
+        'INSERT INTO questions (quiz_id, question_text, options_json, correct_answer) VALUES ($1, $2, $3, $4)',
+        [newQuiz.quiz_id, q.question_text, q.options_json ? JSON.stringify(q.options_json) : null, q.correct_answer]
+      );
+    }
+    await client.query('COMMIT');
+    res.status(201).json({ ...newQuiz, copiedQuestions: qRows.length });
+  } catch (err) {
+    await client.query('ROLLBACK');
+    next(err);
+  } finally {
+    client.release();
+  }
+};
+
+// Wrap classroom, mission, quiz, and review handlers with Instructor ownership checks
+const _origUpdateWeights = exports.updateClassroomWeights;
+exports.updateClassroomWeights = async (req, res, next) => {
+  try {
+    await assertInstructorOwnsClassroom(req, req.params.classroomId);
+    return _origUpdateWeights(req, res, next);
+  } catch (err) {
+    return next(err);
+  }
+};
+
+const _origDeleteClassroom = exports.deleteClassroom;
+exports.deleteClassroom = async (req, res, next) => {
+  try {
+    await assertInstructorOwnsClassroom(req, req.params.classroomId);
+    return _origDeleteClassroom(req, res, next);
+  } catch (err) {
+    return next(err);
+  }
+};
+
+const _origGetGradebook = exports.getClassroomGradebook;
+exports.getClassroomGradebook = async (req, res, next) => {
+  try {
+    await assertInstructorOwnsClassroom(req, req.params.classroomId);
+    return _origGetGradebook(req, res, next);
+  } catch (err) {
+    return next(err);
+  }
+};
+
+const _origExportCsv = exports.exportClassroomGradebookCsv;
+exports.exportClassroomGradebookCsv = async (req, res, next) => {
+  try {
+    await assertInstructorOwnsClassroom(req, req.params.classroomId);
+    return _origExportCsv(req, res, next);
+  } catch (err) {
+    return next(err);
+  }
+};
+
+const _origEnrollStudent = exports.enrollStudentInClassroom;
+exports.enrollStudentInClassroom = async (req, res, next) => {
+  try {
+    await assertInstructorOwnsClassroom(req, req.params.classroomId);
+    return _origEnrollStudent(req, res, next);
+  } catch (err) {
+    return next(err);
+  }
+};
+
+const _origRemoveStudent = exports.removeStudentFromClassroom;
+exports.removeStudentFromClassroom = async (req, res, next) => {
+  try {
+    await assertInstructorOwnsClassroom(req, req.params.classroomId);
+    return _origRemoveStudent(req, res, next);
+  } catch (err) {
+    return next(err);
+  }
+};
+
+const _origCreateGame = exports.createGame;
+exports.createGame = async (req, res, next) => {
+  try {
+    if (req.user?.role === 'INSTRUCTOR') {
+      req.body.mode = 'classroom';
+      await assertInstructorOwnsClassroom(req, req.body.classroomId);
+    }
+    return _origCreateGame(req, res, next);
+  } catch (err) {
+    return next(err);
+  }
+};
+
+const _origDeleteGame = exports.deleteGame;
+exports.deleteGame = async (req, res, next) => {
+  try {
+    if (req.user?.role === 'INSTRUCTOR') {
+      const { rows } = await _pool.query(
+        `SELECT 1 FROM games g JOIN classrooms c ON c.classroom_id = g.classroom_id
+         WHERE g.game_id = $1 AND c.instructor_id = $2`,
+        [Number(req.params.gameId), req.user.userId]
+      );
+      if (rows.length === 0) {
+        throw Object.assign(new Error('You do not have permission to delete this game.'), { status: 403 });
+      }
+    }
+    return _origDeleteGame(req, res, next);
+  } catch (err) {
+    return next(err);
+  }
+};
+
+const _origCreateQuiz = exports.createQuiz;
+exports.createQuiz = async (req, res, next) => {
+  try {
+    if (req.user?.role === 'INSTRUCTOR') {
+      req.body.mode = 'classroom';
+      await assertInstructorOwnsClassroom(req, req.body.classroomId);
+    }
+    return _origCreateQuiz(req, res, next);
+  } catch (err) {
+    return next(err);
+  }
+};
+
+const _origDeleteQuiz = exports.deleteQuiz;
+exports.deleteQuiz = async (req, res, next) => {
+  try {
+    if (req.user?.role === 'INSTRUCTOR') {
+      const { rows } = await _pool.query(
+        `SELECT 1 FROM quizzes q JOIN classrooms c ON c.classroom_id = q.classroom_id
+         WHERE q.quiz_id = $1 AND c.instructor_id = $2`,
+        [Number(req.params.quizId), req.user.userId]
+      );
+      if (rows.length === 0) {
+        throw Object.assign(new Error('You do not have permission to delete this quiz.'), { status: 403 });
+      }
+    }
+    return _origDeleteQuiz(req, res, next);
+  } catch (err) {
+    return next(err);
+  }
+};
+
+const _origCreateQuestion = exports.createQuestion;
+exports.createQuestion = async (req, res, next) => {
+  try {
+    if (req.user?.role === 'INSTRUCTOR') {
+      const { rows } = await _pool.query(
+        `SELECT 1 FROM quizzes q JOIN classrooms c ON c.classroom_id = q.classroom_id
+         WHERE q.quiz_id = $1 AND c.instructor_id = $2`,
+        [Number(req.body.quizId), req.user.userId]
+      );
+      if (rows.length === 0) {
+        throw Object.assign(new Error('You do not have permission to modify this quiz.'), { status: 403 });
+      }
+    }
+    return _origCreateQuestion(req, res, next);
+  } catch (err) {
+    return next(err);
+  }
+};
+
+const _origReviewGameSub = exports.reviewGameSubmission;
+exports.reviewGameSubmission = async (req, res, next) => {
+  try {
+    if (req.user?.role === 'INSTRUCTOR') {
+      const { rows } = await _pool.query(
+        `SELECT 1 FROM game_submissions gs JOIN classrooms c ON c.classroom_id = gs.classroom_id
+         WHERE gs.submission_id = $1 AND c.instructor_id = $2`,
+        [Number(req.params.submissionId), req.user.userId]
+      );
+      if (rows.length === 0) {
+        throw Object.assign(new Error('You do not have permission to review this submission.'), { status: 403 });
+      }
+    }
+    return _origReviewGameSub(req, res, next);
+  } catch (err) {
+    return next(err);
+  }
+};
+
+const _origReviewQuizAtt = exports.reviewQuizAttempt;
+exports.reviewQuizAttempt = async (req, res, next) => {
+  try {
+    if (req.user?.role === 'INSTRUCTOR') {
+      const { rows } = await _pool.query(
+        `SELECT 1 FROM quiz_attempts qa JOIN classrooms c ON c.classroom_id = qa.classroom_id
+         WHERE qa.attempt_id = $1 AND c.instructor_id = $2`,
+        [Number(req.params.attemptId), req.user.userId]
+      );
+      if (rows.length === 0) {
+        throw Object.assign(new Error('You do not have permission to review this attempt.'), { status: 403 });
+      }
+    }
+    return _origReviewQuizAtt(req, res, next);
+  } catch (err) {
+    return next(err);
+  }
 };

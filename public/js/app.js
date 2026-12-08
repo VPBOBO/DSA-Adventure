@@ -1580,36 +1580,135 @@ async function loadAdminConsole() {
       });
     });
 
-    // Published Games list
-    document.getElementById('admin-games-list').innerHTML = games
-      .map(
-        (g) => `
-        <div class="list-item">
-          <div>
-            <strong>${g.title}</strong>
-            <span class="pill ${g.mode === 'classroom' ? '' : 'pill-purple'}">${g.mode.toUpperCase()}</span>
-            <div class="muted">${
-              g.mode === 'classroom'
-                ? `Class: ${g.classroom_title} (<code>${g.join_code}</code>) • Max: ${g.max_points} pts • Policy: ${g.grading_policy}`
-                : `Practice • +${g.points_reward} XP`
-            } • ${g.clear_count} clear(s)</div>
-          </div>
-          <button class="btn btn-danger btn-sm del-game-btn" data-id="${g.game_id}">Delete</button>
-        </div>`
-      )
-      .join('');
+    // Published Games list with section filter, search & Copy to Section
+    const gamesListEl = document.getElementById('admin-games-list');
+    if (gamesListEl && !document.getElementById('admin-games-filter-bar')) {
+      const gBar = document.createElement('div');
+      gBar.id = 'admin-games-filter-bar';
+      gBar.className = 'inline-controls';
+      gBar.style.cssText = 'margin:0.5rem 0; gap:0.5rem; flex-wrap:wrap;';
+      gBar.innerHTML = `
+        <input type="text" id="admin-games-search" placeholder="Search games by title or algorithm..." style="min-width:200px;" />
+        <select id="admin-games-class-filter" style="min-width:190px;">
+          <option value="ALL">All Sections</option>
+        </select>
+      `;
+      gamesListEl.parentElement?.insertBefore(gBar, gamesListEl);
+    }
 
-    document.querySelectorAll('.del-game-btn').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        try {
-          await api(`/admin/games/${btn.dataset.id}`, { method: 'DELETE' });
-          showToast('Game removed.');
-          loadAdminConsole();
-        } catch (err) {
-          showToast(err.message);
-        }
+    const gClassFilterEl = document.getElementById('admin-games-class-filter');
+    if (gClassFilterEl) {
+      const prevGClass = gClassFilterEl.value || 'ALL';
+      gClassFilterEl.innerHTML =
+        '<option value="ALL">All Sections</option>' +
+        classes.map((c) => `<option value="${c.classroom_id}">${escapeHtml(c.title)} (${escapeHtml(c.section)})</option>`).join('');
+      gClassFilterEl.value = prevGClass;
+    }
+
+    const renderFilteredAdminGames = () => {
+      const q = (document.getElementById('admin-games-search')?.value || '').trim().toLowerCase();
+      const cid = document.getElementById('admin-games-class-filter')?.value || 'ALL';
+      const visibleGames = games.filter((g) => {
+        const matchClass = cid === 'ALL' || String(g.classroom_id) === String(cid);
+        const matchText = !q || `${g.title} ${g.algorithm_name || ''} ${g.game_type || ''} ${g.classroom_title || ''}`.toLowerCase().includes(q);
+        return matchClass && matchText;
       });
-    });
+
+      const otherClasses = (excludeId) =>
+        classes.filter((c) => String(c.classroom_id) !== String(excludeId));
+
+      gamesListEl.innerHTML =
+        visibleGames.length === 0
+          ? '<p class="muted">No games match the current filter.</p>'
+          : visibleGames
+              .map((g) => {
+                const cloneTargets = otherClasses(g.classroom_id);
+                const copySelectHtml =
+                  g.mode === 'classroom' && cloneTargets.length > 0
+                    ? `<select class="copy-game-target" data-id="${g.game_id}" style="max-width:165px;">
+                        <option value="">Copy to section...</option>
+                        ${cloneTargets.map((c) => `<option value="${c.classroom_id}">${escapeHtml(c.title)} (${escapeHtml(c.section)})</option>`).join('')}
+                      </select>`
+                    : '';
+                return `
+              <div class="list-item">
+                <div>
+                  <strong>${escapeHtml(g.title)}</strong>
+                  <span class="pill ${g.mode === 'classroom' ? '' : 'pill-purple'}">${g.mode.toUpperCase()}</span>
+                  <span class="pill">${escapeHtml(g.algorithm_name || '')}</span>
+                  <div class="muted">${
+                    g.mode === 'classroom'
+                      ? `Class: ${escapeHtml(g.classroom_title)} (<code>${escapeHtml(g.join_code)}</code>) • Max: ${g.max_points} pts • Policy: ${g.grading_policy}`
+                      : `Practice • +${g.points_reward} XP`
+                  } • ${g.clear_count} clear(s)</div>
+                </div>
+                <div class="inline-controls" style="flex-wrap:wrap;">
+                  ${copySelectHtml}
+                  <button class="btn btn-danger btn-sm del-game-btn" data-id="${g.game_id}">Delete</button>
+                </div>
+              </div>`;
+              })
+              .join('');
+
+      gamesListEl.querySelectorAll('.copy-game-target').forEach((sel) => {
+        sel.addEventListener('change', async () => {
+          const targetClassId = Number(sel.value);
+          if (!targetClassId) return;
+          const src = games.find((item) => item.game_id === Number(sel.dataset.id));
+          if (!src) return;
+          try {
+            const rawDs = Array.isArray(src.dataset_json)
+              ? (src.game_type === 'COMPLEXITY_ARENA' ? String(src.dataset_json[0] || 50000) : src.dataset_json.join(', '))
+              : '10, 20, 30, 40, 50';
+            await api('/admin/games', {
+              method: 'POST',
+              body: JSON.stringify({
+                mode: 'classroom',
+                classroomId: targetClassId,
+                topicId: src.topic_id,
+                gradingPolicy: src.grading_policy,
+                title: src.title,
+                gameType: src.game_type,
+                algorithmName: src.algorithm_name,
+                datasetRaw: rawDs,
+                targetValue: src.target_value,
+                pointsReward: src.points_reward,
+                maxPoints: src.max_points,
+                promptText: src.prompt_text,
+              }),
+            });
+            showToast(`Copied "${src.title}" to target section!`);
+            loadAdminConsole();
+          } catch (err) {
+            showToast(err.message);
+            sel.value = '';
+          }
+        });
+      });
+
+      gamesListEl.querySelectorAll('.del-game-btn').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          try {
+            await api(`/admin/games/${btn.dataset.id}`, { method: 'DELETE' });
+            showToast('Game removed.');
+            loadAdminConsole();
+          } catch (err) {
+            showToast(err.message);
+          }
+        });
+      });
+    };
+
+    const gSearchEl = document.getElementById('admin-games-search');
+    if (gSearchEl && !gSearchEl.dataset.bound) {
+      gSearchEl.dataset.bound = '1';
+      gSearchEl.addEventListener('input', renderFilteredAdminGames);
+    }
+    if (gClassFilterEl && !gClassFilterEl.dataset.bound) {
+      gClassFilterEl.dataset.bound = '1';
+      gClassFilterEl.addEventListener('change', renderFilteredAdminGames);
+    }
+    renderFilteredAdminGames();
 
     // Topics dropdowns & list
     const topicOptionsHtml = topics.map((t) => `<option value="${t.topicId}">${t.title}</option>`).join('');
@@ -1669,33 +1768,125 @@ async function loadAdminConsole() {
       .map((q) => `<option value="${q.quiz_id}">${q.title} (${q.mode})</option>`)
       .join('');
 
-    document.getElementById('admin-quizzes-list').innerHTML = scopedQuizzes
-      .map(
-        (q) => `
-        <div class="list-item">
-          <div>
-            <strong>${q.title}</strong>
-            <span class="pill ${q.mode === 'classroom' ? '' : 'pill-purple'}">${q.mode.toUpperCase()}</span>
-            <div class="muted">${
-              q.mode === 'classroom' ? `Class: ${q.classroom_title} • Policy: ${q.grading_policy} • ` : ''
-            }Topic: ${q.topic_title} • Questions: ${q.question_count}</div>
-          </div>
-          <button class="btn btn-danger btn-sm del-quiz-btn" data-id="${q.quiz_id}">Delete</button>
-        </div>`
-      )
-      .join('');
+    const quizzesListEl = document.getElementById('admin-quizzes-list');
+    if (quizzesListEl && !document.getElementById('admin-quizzes-filter-bar')) {
+      const qBar = document.createElement('div');
+      qBar.id = 'admin-quizzes-filter-bar';
+      qBar.className = 'inline-controls';
+      qBar.style.cssText = 'margin:0.65rem 0; gap:0.5rem; flex-wrap:wrap;';
+      qBar.innerHTML = `
+        <input type="text" id="admin-quizzes-search" placeholder="Search quizzes by title or topic..." style="min-width:210px;" />
+        <select id="admin-quizzes-class-filter" style="min-width:200px;">
+          <option value="ALL">All Sections</option>
+        </select>
+      `;
+      quizzesListEl.parentElement?.insertBefore(qBar, quizzesListEl);
+    }
 
-    document.querySelectorAll('.del-quiz-btn').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        try {
-          await api(`/admin/quizzes/${btn.dataset.id}`, { method: 'DELETE' });
-          showToast('Quiz deleted.');
-          loadAdminConsole();
-        } catch (err) {
-          showToast(err.message);
-        }
+    const qClassFilterEl = document.getElementById('admin-quizzes-class-filter');
+    if (qClassFilterEl) {
+      const prevQClass = qClassFilterEl.value || 'ALL';
+      qClassFilterEl.innerHTML =
+        '<option value="ALL">All Sections</option>' +
+        classes.map((c) => `<option value="${c.classroom_id}">${escapeHtml(c.title)} (${escapeHtml(c.section)})</option>`).join('');
+      qClassFilterEl.value = prevQClass;
+    }
+
+    const renderFilteredAdminQuizzes = () => {
+      const q = (document.getElementById('admin-quizzes-search')?.value || '').trim().toLowerCase();
+      const cid = document.getElementById('admin-quizzes-class-filter')?.value || 'ALL';
+      const visibleQuizzes = scopedQuizzes.filter((qz) => {
+        const matchClass = cid === 'ALL' || String(qz.classroom_id) === String(cid);
+        const matchText = !q || `${qz.title} ${qz.topic_title || ''} ${qz.classroom_title || ''}`.toLowerCase().includes(q);
+        return matchClass && matchText;
       });
-    });
+
+      quizzesListEl.innerHTML =
+        visibleQuizzes.length === 0
+          ? '<p class="muted">No quizzes match the current filter.</p>'
+          : visibleQuizzes
+              .map((qz) => {
+                const qCount = Number(qz.question_count || 0);
+                const otherSections = classes.filter((c) => String(c.classroom_id) !== String(qz.classroom_id));
+                const copyQuizHtml =
+                  qz.mode === 'classroom' && otherSections.length > 0
+                    ? `<select class="copy-quiz-target" data-id="${qz.quiz_id}" style="max-width:165px;">
+                        <option value="">Copy to section...</option>
+                        ${otherSections.map((c) => `<option value="${c.classroom_id}">${escapeHtml(c.title)} (${escapeHtml(c.section)})</option>`).join('')}
+                      </select>`
+                    : '';
+                return `
+              <div class="list-item">
+                <div>
+                  <strong>${escapeHtml(qz.title)}</strong>
+                  <span class="pill ${qz.mode === 'classroom' ? '' : 'pill-purple'}">${qz.mode.toUpperCase()}</span>
+                  ${qCount === 0 ? '<span class="pill pill-warn">0 Questions (Needs Questions)</span>' : `<span class="pill">${qCount} Qs</span>`}
+                  <div class="muted">${
+                    qz.mode === 'classroom' ? `Class: ${escapeHtml(qz.classroom_title)} • Policy: ${qz.grading_policy} • ` : ''
+                  }Topic: ${escapeHtml(qz.topic_title)}</div>
+                </div>
+                <div class="inline-controls" style="flex-wrap:wrap;">
+                  <button type="button" class="btn btn-ghost btn-sm quick-add-q-btn" data-id="${qz.quiz_id}">+ Question</button>
+                  ${copyQuizHtml}
+                  <button class="btn btn-danger btn-sm del-quiz-btn" data-id="${qz.quiz_id}">Delete</button>
+                </div>
+              </div>`;
+              })
+              .join('');
+
+      quizzesListEl.querySelectorAll('.quick-add-q-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const qForm = document.getElementById('admin-question-form');
+          const qToggle = document.getElementById('admin-question-form-toggle');
+          const targetSel = document.getElementById('admin-question-quiz');
+          if (qForm) qForm.style.display = '';
+          if (qToggle) qToggle.textContent = 'Hide Form';
+          if (targetSel) targetSel.value = btn.dataset.id;
+          document.getElementById('admin-question-text')?.focus();
+        });
+      });
+
+      quizzesListEl.querySelectorAll('.copy-quiz-target').forEach((sel) => {
+        sel.addEventListener('change', async () => {
+          const targetClassId = Number(sel.value);
+          if (!targetClassId) return;
+          try {
+            const res = await api(`/admin/quizzes/${sel.dataset.id}/duplicate`, {
+              method: 'POST',
+              body: JSON.stringify({ classroomId: targetClassId }),
+            });
+            showToast(`Copied quiz with ${res.copiedQuestions} question(s) to target section!`);
+            loadAdminConsole();
+          } catch (err) {
+            showToast(err.message);
+            sel.value = '';
+          }
+        });
+      });
+
+      quizzesListEl.querySelectorAll('.del-quiz-btn').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          try {
+            await api(`/admin/quizzes/${btn.dataset.id}`, { method: 'DELETE' });
+            showToast('Quiz deleted.');
+            loadAdminConsole();
+          } catch (err) {
+            showToast(err.message);
+          }
+        });
+      });
+    };
+
+    const qSearchEl = document.getElementById('admin-quizzes-search');
+    if (qSearchEl && !qSearchEl.dataset.bound) {
+      qSearchEl.dataset.bound = '1';
+      qSearchEl.addEventListener('input', renderFilteredAdminQuizzes);
+    }
+    if (qClassFilterEl && !qClassFilterEl.dataset.bound) {
+      qClassFilterEl.dataset.bound = '1';
+      qClassFilterEl.addEventListener('change', renderFilteredAdminQuizzes);
+    }
+    renderFilteredAdminQuizzes();
 
     // Users
     document.getElementById('admin-users-list').innerHTML = users
@@ -1827,28 +2018,33 @@ async function loadAdminConsole() {
       reports.gameSubmissions.length === 0
         ? '<p class="muted">No game submissions yet.</p>'
         : reports.gameSubmissions
-            .map(
-              (gs) => `
-            <div class="review-card">
+            .map((gs) => {
+              const isOverridden = gs.instructor_override_score !== null && gs.instructor_override_score !== undefined;
+              const statusTag = isOverridden ? 'OVERRIDDEN' : gs.is_correct ? 'PASSED' : 'NEEDS_REVIEW';
+              const sectionLabel = gs.classroom_title
+                ? `${escapeHtml(gs.classroom_title)}${gs.section ? ` (${escapeHtml(gs.section)})` : ''}`
+                : 'Practice Mode';
+              return `
+            <div class="review-card" data-classroom-id="${gs.classroom_id ?? 'PRACTICE'}" data-review-status="${statusTag}">
               <div class="inline-controls" style="justify-content:space-between;">
                 <div>
-                  <strong>${gs.student_name}</strong> • ${gs.game_title}
-                  <span class="pill ${gs.mode === 'classroom' ? '' : 'pill-purple'}">${gs.mode.toUpperCase()}</span>
+                  <strong>${escapeHtml(gs.student_name)}</strong> • ${escapeHtml(gs.game_title)}
+                  <span class="pill ${gs.mode === 'classroom' ? '' : 'pill-purple'}">${sectionLabel}</span>
                 </div>
-                <span class="pill ${gs.is_correct ? '' : 'pill-warn'}">Auto: ${gs.score}/${gs.max_points}</span>
+                <span class="pill ${gs.is_correct || isOverridden ? '' : 'pill-warn'}">Auto: ${gs.score}/${gs.max_points}${isOverridden ? ` • Override: ${gs.instructor_override_score}` : ''}</span>
               </div>
-              <div class="muted">Submitted: <code>${gs.student_answer}</code></div>
+              <div class="muted">Submitted: <code>${escapeHtml(gs.student_answer)}</code></div>
               <div class="inline-controls">
                 <input type="number" class="gs-override-input" data-id="${gs.submission_id}" placeholder="Override score" value="${
                 gs.instructor_override_score ?? ''
               }" style="width:130px;" />
                 <input type="text" class="gs-note-input" data-id="${gs.submission_id}" placeholder="Instructor review note..." value="${
-                gs.instructor_note ?? ''
+                escapeHtml(gs.instructor_note ?? '')
               }" style="flex:1;" />
                 <button type="button" class="btn btn-secondary btn-sm save-gs-review-btn" data-id="${gs.submission_id}">Save</button>
               </div>
-            </div>`
-            )
+            </div>`;
+            })
             .join('');
 
     document.querySelectorAll('.save-gs-review-btn').forEach((btn) => {
@@ -1874,28 +2070,37 @@ async function loadAdminConsole() {
       reports.attempts.length === 0
         ? '<p class="muted">No quiz attempts recorded yet.</p>'
         : reports.attempts
-            .map(
-              (a) => `
-            <div class="review-card">
+            .map((a) => {
+              const isOverridden = a.instructor_override_score !== null && a.instructor_override_score !== undefined;
+              const statusTag = isOverridden ? 'OVERRIDDEN' : Number(a.score) >= 75 ? 'PASSED' : 'NEEDS_REVIEW';
+              const sectionLabel = a.classroom_title
+                ? `${escapeHtml(a.classroom_title)}${a.section ? ` (${escapeHtml(a.section)})` : ''}`
+                : 'Practice Mode';
+              return `
+            <div class="review-card" data-classroom-id="${a.classroom_id ?? 'PRACTICE'}" data-review-status="${statusTag}">
               <div class="inline-controls" style="justify-content:space-between;">
                 <div>
-                  <strong>${a.student_name}</strong> • ${a.quiz_title}
-                  <span class="pill ${a.mode === 'classroom' ? '' : 'pill-purple'}">${a.mode.toUpperCase()}</span>
+                  <strong>${escapeHtml(a.student_name)}</strong> • ${escapeHtml(a.quiz_title)}
+                  <span class="pill ${a.mode === 'classroom' ? '' : 'pill-purple'}">${sectionLabel}</span>
                 </div>
-                <span class="pill">Auto: ${a.score}%</span>
+                <span class="pill ${Number(a.score) >= 75 || isOverridden ? '' : 'pill-warn'}">Auto: ${a.score}%${isOverridden ? ` • Override: ${a.instructor_override_score}%` : ''}</span>
               </div>
               <div class="inline-controls">
                 <input type="number" class="qa-override-input" data-id="${a.attempt_id}" placeholder="Override %" value="${
                 a.instructor_override_score ?? ''
               }" style="width:130px;" />
                 <input type="text" class="qa-note-input" data-id="${a.attempt_id}" placeholder="Instructor note..." value="${
-                a.instructor_note ?? ''
+                escapeHtml(a.instructor_note ?? '')
               }" style="flex:1;" />
                 <button type="button" class="btn btn-secondary btn-sm save-qa-review-btn" data-id="${a.attempt_id}">Save</button>
               </div>
-            </div>`
-            )
+            </div>`;
+            })
             .join('');
+
+    if (typeof window.applyAdminReviewFilters === 'function') {
+      window.applyAdminReviewFilters();
+    }
 
     document.querySelectorAll('.save-qa-review-btn').forEach((btn) => {
       btn.addEventListener('click', async () => {
@@ -2635,36 +2840,66 @@ initSession();
     const subList = document.getElementById('admin-gamesubs-list');
     const attList = document.getElementById('admin-attempts-list');
     if ((subList || attList) && !document.getElementById('admin-submission-class-filter')) {
-      const targetParent = (subList || attList).parentElement;
+      const targetGrid = (subList || attList).closest('.two-col') || (subList || attList).parentElement;
       const filterWrap = document.createElement('div');
-      filterWrap.className = 'inline-controls';
-      filterWrap.style.cssText = 'margin-bottom:0.75rem; gap:0.5rem; flex-wrap:wrap;';
+      filterWrap.className = 'panel';
+      filterWrap.style.cssText = 'margin-bottom:0.85rem; padding:0.75rem 1rem;';
       filterWrap.innerHTML = `
-        <label for="admin-submission-class-filter" class="muted" style="font-size:0.88rem;">Filter Reviews by Section:</label>
-        <select id="admin-submission-class-filter" style="min-width:220px;">
-          <option value="ALL">All Classrooms & Practice Mode</option>
-        </select>
+        <div class="inline-controls" style="gap:0.5rem; flex-wrap:wrap; justify-content:space-between;">
+          <div class="inline-controls" style="gap:0.5rem; flex-wrap:wrap;">
+            <input type="text" id="admin-submission-search" placeholder="Search student or assignment..." style="min-width:200px;" />
+            <select id="admin-submission-class-filter" style="min-width:210px;">
+              <option value="ALL">All Sections</option>
+            </select>
+            <select id="admin-submission-status-filter">
+              <option value="ALL">All Statuses</option>
+              <option value="NEEDS_REVIEW">Needs Review / &lt; 75%</option>
+              <option value="OVERRIDDEN">Overridden</option>
+              <option value="PASSED">Passed</option>
+            </select>
+          </div>
+          <button type="button" id="admin-next-unreviewed-btn" class="btn btn-ghost btn-sm">Next Needs Review</button>
+        </div>
       `;
-      targetParent?.insertBefore(filterWrap, subList || attList);
+      targetGrid?.parentElement?.insertBefore(filterWrap, targetGrid);
+
+      window.applyAdminReviewFilters = () => {
+        const classVal = document.getElementById('admin-submission-class-filter')?.value || 'ALL';
+        const statusVal = document.getElementById('admin-submission-status-filter')?.value || 'ALL';
+        const q = (document.getElementById('admin-submission-search')?.value || '').trim().toLowerCase();
+
+        [subList, attList].forEach((container) => {
+          if (!container) return;
+          Array.from(container.children).forEach((card) => {
+            if (!card.classList.contains('review-card')) return;
+            const cId = card.getAttribute('data-classroom-id') || '';
+            const st = card.getAttribute('data-review-status') || '';
+            const matchClass = classVal === 'ALL' || cId === classVal;
+            const matchStatus = statusVal === 'ALL' || st === statusVal;
+            const matchText = !q || card.textContent.toLowerCase().includes(q);
+            card.style.display = matchClass && matchStatus && matchText ? '' : 'none';
+          });
+        });
+      };
 
       api('/admin/classes/overview')
         .then((classes) => {
           const sel = document.getElementById('admin-submission-class-filter');
           if (!sel || !Array.isArray(classes)) return;
           sel.innerHTML =
-            '<option value="ALL">All Classrooms & Practice Mode</option>' +
-            classes.map((c) => `<option value="${c.title.toLowerCase()}">${c.title} (${c.section})</option>`).join('');
+            '<option value="ALL">All Sections</option>' +
+            classes.map((c) => `<option value="${c.classroomId}">${c.title} (${c.section})</option>`).join('');
         })
         .catch(() => {});
 
-      document.getElementById('admin-submission-class-filter')?.addEventListener('change', (e) => {
-        const val = e.target.value;
-        [subList, attList].forEach((container) => {
-          if (!container) return;
-          Array.from(container.children).forEach((card) => {
-            card.style.display = val === 'ALL' || card.textContent.toLowerCase().includes(val) ? '' : 'none';
-          });
-        });
+      document.getElementById('admin-submission-class-filter')?.addEventListener('change', window.applyAdminReviewFilters);
+      document.getElementById('admin-submission-status-filter')?.addEventListener('change', window.applyAdminReviewFilters);
+      document.getElementById('admin-submission-search')?.addEventListener('input', window.applyAdminReviewFilters);
+      document.getElementById('admin-next-unreviewed-btn')?.addEventListener('click', () => {
+        const nextCard = document.querySelector('.review-card[data-review-status="NEEDS_REVIEW"]:not([style*="display: none"])');
+        if (!nextCard) return showToast('No visible unreviewed items found.');
+        nextCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        nextCard.querySelector('input')?.focus();
       });
     }
   };

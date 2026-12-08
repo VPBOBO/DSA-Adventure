@@ -19,6 +19,7 @@ router.delete('/classes/:classroomId/enroll/:userId', adminController.removeStud
 // Games
 router.get('/games', adminController.listGames);
 router.post('/games', adminController.createGame);
+router.post('/games/:gameId/duplicate', adminController.duplicateGame);
 router.delete('/games/:gameId', adminController.deleteGame);
 
 // Users

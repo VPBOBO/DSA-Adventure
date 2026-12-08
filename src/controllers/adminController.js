@@ -703,11 +703,20 @@ exports.getOverviewReports = async (req, res, next) => {
 
 
 // Ownership helper & duplicateQuiz endpoint
+function parsePositiveInt(val) {
+  const n = Number(val);
+  return Number.isInteger(n) && n > 0 ? n : null;
+}
+
 async function assertInstructorOwnsClassroom(req, classroomId) {
+  const cid = parsePositiveInt(classroomId);
+  if (!cid) {
+    throw Object.assign(new Error('A valid classroom ID is required.'), { status: 400 });
+  }
   if (req.user?.role !== 'INSTRUCTOR') return;
   const { rows } = await _pool.query(
     'SELECT 1 FROM classrooms WHERE classroom_id = $1 AND instructor_id = $2',
-    [Number(classroomId), req.user.userId]
+    [cid, req.user.userId]
   );
   if (rows.length === 0) {
     throw Object.assign(new Error('You do not have permission to access or modify this classroom.'), { status: 403 });
@@ -940,5 +949,51 @@ exports.reviewQuizAttempt = async (req, res, next) => {
     return _origReviewQuizAtt(req, res, next);
   } catch (err) {
     return next(err);
+  }
+};
+
+
+exports.duplicateGame = async (req, res, next) => {
+  try {
+    const sourceGameId = parsePositiveInt(req.params.gameId);
+    const targetClassroomId = parsePositiveInt(req.body.classroomId);
+    if (!sourceGameId || !targetClassroomId) {
+      return res.status(400).json({ error: 'Valid source game ID and target classroom ID are required.' });
+    }
+    await assertInstructorOwnsClassroom(req, targetClassroomId);
+
+    const { rows: srcRows } = await _pool.query('SELECT * FROM games WHERE game_id = $1', [sourceGameId]);
+    if (srcRows.length === 0) return res.status(404).json({ error: 'Source game not found.' });
+    const src = srcRows[0];
+    if (req.user?.role === 'INSTRUCTOR' && src.classroom_id) {
+      await assertInstructorOwnsClassroom(req, src.classroom_id);
+    }
+
+    const newTitle = (req.body.title && String(req.body.title).trim()) || src.title;
+    const { rows: createdRows } = await _pool.query(
+      `INSERT INTO games (
+         topic_id, mode, classroom_id, title, game_type, algorithm_name,
+         dataset_json, target_value, points_reward, max_points, grading_policy, prompt_text, due_at
+       )
+       VALUES ($1, 'classroom', $2, $3, $4, $5, $6::jsonb, $7, $8, $9, $10, $11, $12)
+       RETURNING *`,
+      [
+        src.topic_id,
+        targetClassroomId,
+        newTitle,
+        src.game_type,
+        src.algorithm_name,
+        JSON.stringify(src.dataset_json ?? []),
+        src.target_value,
+        src.points_reward,
+        src.max_points,
+        src.grading_policy,
+        src.prompt_text,
+        src.due_at,
+      ]
+    );
+    res.status(201).json(createdRows[0]);
+  } catch (err) {
+    next(err);
   }
 };

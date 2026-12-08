@@ -1654,30 +1654,12 @@ async function loadAdminConsole() {
         sel.addEventListener('change', async () => {
           const targetClassId = Number(sel.value);
           if (!targetClassId) return;
-          const src = games.find((item) => item.game_id === Number(sel.dataset.id));
-          if (!src) return;
           try {
-            const rawDs = Array.isArray(src.dataset_json)
-              ? (src.game_type === 'COMPLEXITY_ARENA' ? String(src.dataset_json[0] || 50000) : src.dataset_json.join(', '))
-              : '10, 20, 30, 40, 50';
-            await api('/admin/games', {
+            const created = await api(`/admin/games/${sel.dataset.id}/duplicate`, {
               method: 'POST',
-              body: JSON.stringify({
-                mode: 'classroom',
-                classroomId: targetClassId,
-                topicId: src.topic_id,
-                gradingPolicy: src.grading_policy,
-                title: src.title,
-                gameType: src.game_type,
-                algorithmName: src.algorithm_name,
-                datasetRaw: rawDs,
-                targetValue: src.target_value,
-                pointsReward: src.points_reward,
-                maxPoints: src.max_points,
-                promptText: src.prompt_text,
-              }),
+              body: JSON.stringify({ classroomId: targetClassId }),
             });
-            showToast(`Copied "${src.title}" to target section!`);
+            showToast(`Copied "${created.title}" to target section!`);
             loadAdminConsole();
           } catch (err) {
             showToast(err.message);
@@ -2870,25 +2852,42 @@ initSession();
 
         [subList, attList].forEach((container) => {
           if (!container) return;
-          Array.from(container.children).forEach((card) => {
-            if (!card.classList.contains('review-card')) return;
+          const cards = Array.from(container.children).filter((el) => el.classList.contains('review-card'));
+          let visibleCount = 0;
+          cards.forEach((card) => {
             const cId = card.getAttribute('data-classroom-id') || '';
             const st = card.getAttribute('data-review-status') || '';
             const matchClass = classVal === 'ALL' || cId === classVal;
             const matchStatus = statusVal === 'ALL' || st === statusVal;
             const matchText = !q || card.textContent.toLowerCase().includes(q);
-            card.style.display = matchClass && matchStatus && matchText ? '' : 'none';
+            const show = matchClass && matchStatus && matchText;
+            card.style.display = show ? '' : 'none';
+            if (show) visibleCount += 1;
           });
+
+          let emptyMsg = container.querySelector('.review-empty-filter');
+          if (cards.length > 0 && visibleCount === 0) {
+            if (!emptyMsg) {
+              emptyMsg = document.createElement('p');
+              emptyMsg.className = 'muted review-empty-filter';
+              emptyMsg.textContent = 'No items match the current filter.';
+              container.appendChild(emptyMsg);
+            }
+          } else if (emptyMsg) {
+            emptyMsg.remove();
+          }
         });
       };
 
       api('/admin/classes/overview')
-        .then((classes) => {
+        .then((overviewClasses) => {
           const sel = document.getElementById('admin-submission-class-filter');
-          if (!sel || !Array.isArray(classes)) return;
+          if (!sel || !Array.isArray(overviewClasses)) return;
           sel.innerHTML =
             '<option value="ALL">All Sections</option>' +
-            classes.map((c) => `<option value="${c.classroomId}">${c.title} (${c.section})</option>`).join('');
+            overviewClasses
+              .map((c) => `<option value="${c.classroom_id ?? c.classroomId}">${escapeHtml(c.title)} (${escapeHtml(c.section)})</option>`)
+              .join('');
         })
         .catch(() => {});
 

@@ -1,47 +1,40 @@
-# Architecture Overview
+# Architecture
 
-## System Layers
+## Request Flow
 
-DSA Adventure follows a layered Express architecture backed by PostgreSQL and a single-page vanilla JavaScript client:
+DSA Adventure is a monolith Express app serving both the REST API and the static frontend from `public/`:
 
 ```text
-Browser SPA (public/index.html, public/js/app.js, public/css/styles.css)
-        │  JSON / CSV over HTTP + JWT
-        ▼
-Express App (src/app.js)
-        │
-        ├── Routes (src/routes/*.js)
-        ├── Auth & Role Middleware (src/middleware/authMiddleware.js)
-        ├── Controllers (src/controllers/*.js)
-        ├── Services (src/services/*.js)  ──► Algorithm Execution, Grading, Duplication
-        └── Models & Pool (src/models/*.js, src/db/pool.js)
-                │
-                ▼
-        PostgreSQL (src/db/schema.sql)
+public/ (index.html, js/app.js, css/styles.css)
+   │  fetch() + JWT
+   ▼
+src/app.js
+   ├── src/routes/*.js            Route definitions
+   ├── src/middleware/            requireAuth & requireRole guards
+   ├── src/controllers/*.js       Request validation and HTTP responses
+   ├── src/services/*.js          Algorithm execution, grading rules, cloning
+   └── src/models/*.js + pool.js  PostgreSQL queries (see DATABASE.md)
 ```
 
-## Dual-Mode Content Model
+## Dual-Mode Separation
 
-Content in `games` and `quizzes` supports two operating modes via the `mode` column:
+Challenges (`games`) and quizzes (`quizzes`) share the same tables and grading code but operate in two modes:
 
-1. **Adventure Mode (`mode = 'adventure'`):** Global self-paced challenges and quizzes available to all authenticated students. Scores feed the global Adventure leaderboard and topic progress tracker.
-2. **Classroom Mode (`mode = 'classroom'`):** Section-scoped challenges and quizzes tied to a specific `classroom_id`. Instructors assign work per section, clone existing activities across sections via `/duplicate` endpoints, and compute weighted section grades.
+1. **Adventure Mode (`mode = 'adventure'`):** Open to all logged-in students. Points go toward `users.adventure_points`, topic `progress`, `adventure_badges`, and the global Adventure leaderboard.
+2. **Classroom Mode (`mode = 'classroom'`):** Scoped to a single `classroom_id`. Only enrolled students see those assignments, and points count toward `class_enrollments.classroom_points` and that section's gradebook.
 
-## Security & Ownership Enforcement
+## Grading Policies & Overrides
 
-- **Authentication:** `requireAuth` validates JWT tokens signed with `JWT_SECRET` and attaches `req.user` (`userId`, `username`, `role`).
-- **Role Guards:** `requireRole('INSTRUCTOR', 'ADMIN')` gates all `/api/admin/*` routes; destructive platform operations and user/topic administration require `ADMIN`.
-- **Classroom Ownership Isolation:** Before duplicating or deleting games/quizzes, adding quiz questions, or overriding student scores, controllers verify that the target resource's classroom belongs to `req.user.userId` (unless `req.user.role === 'ADMIN'`), returning `403 Forbidden` on cross-instructor access attempts.
+Each classroom game and quiz defines `max_points` and a `grading_policy`:
 
-## Core Relational Entities
+- **`best`:** Counts the student's highest attempt score.
+- **`latest`:** Counts the most recent submission.
+- **`first`:** Locks in the first submission score.
 
-| Table | Purpose |
-|---|---|
-| `users` | Student, instructor, and admin credentials (`bcryptjs` password hashes) and roles |
-| `topics` | DSA curriculum modules and reference content |
-| `classrooms` | Instructor-owned sections with unique `join_code` values and category weights |
-| `classroom_enrollments` | Many-to-many mapping between students and classrooms |
-| `games` | Algorithm challenges (`game_type`, `algorithm_name`, `dataset_json`, `target_value`, `grading_policy`, `max_points`) |
-| `quizzes` & `questions` | Quiz headers and JSON-encoded multiple-choice options with canonical answers |
-| `game_submissions` | Student challenge runs, automated scores, and optional `instructor_override_score` / `instructor_note` |
-| `quiz_attempts` | Student quiz submissions, automated scores, and optional `instructor_override_score` / `instructor_note` |
+When an instructor reviews a submission or quiz attempt and sets `instructor_override_score`, the gradebook uses that override in place of the automated `score` and displays `instructor_note` to the student. Final section grades combine challenge and quiz percentages using `classrooms.mission_weight` and `classrooms.quiz_weight`.
+
+## Access Control
+
+- **JWT Auth (`requireAuth`):** Verifies the signed token and populates `req.user` (`userId`, `username`, `role`).
+- **Role Check (`requireRole`):** Gates `/api/admin` to `INSTRUCTOR` and `ADMIN`, and restricts user management, topic editing, and database maintenance endpoints to `ADMIN`.
+- **Section Ownership:** Before duplicating or deleting a game/quiz, adding questions, or overriding a student score, the backend checks that `classrooms.instructor_id` matches `req.user.userId` (bypassed only for `ADMIN`). Cross-instructor requests return `403`.

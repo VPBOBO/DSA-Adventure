@@ -1,21 +1,19 @@
 # Changelog
 
-All notable changes to **DSA Adventure** are documented in this file.
-
-## [0.3.2] - 2026-12
+## 0.3.2 - 2026-12
 
 ### Added
-- **Lossless Game Duplication (`POST /api/admin/games/:gameId/duplicate`):** Clone classroom challenges across sections while preserving `game_type`, `algorithm_name`, `dataset_json`, `target_value`, `prompt_text`, `max_points`, and `grading_policy`.
-- **Quiz & Question Duplication (`POST /api/admin/quizzes/:quizId/duplicate`):** Duplicate classroom quizzes into another section and automatically copy all associated rows in `questions`.
-- **Instructor Submission Overrides:** Added `PATCH /api/admin/game-submissions/:submissionId` and `PATCH /api/admin/quiz-attempts/:attemptId` so instructors can record `instructor_override_score` and `instructor_note` values reflected in the gradebook.
-- **Project Documentation Suite:** Added `API.md`, `ARCHITECTURE.md`, and `CHANGELOG.md` alongside an updated `README.md`.
+- `POST /api/admin/games/:gameId/duplicate` to copy a classroom challenge (game type, algorithm, dataset, target value, prompt, points, and grading policy) into another section.
+- `POST /api/admin/quizzes/:quizId/duplicate` to copy a classroom quiz and all of its questions into another section.
+- `PATCH /api/admin/game-submissions/:submissionId` and `PATCH /api/admin/quiz-attempts/:attemptId` for instructor score overrides and feedback notes.
+- Dedicated documentation files: `DATABASE.md`, `API.md`, `ARCHITECTURE.md`, and `CHANGELOG.md`.
 
-### Security
-- **Cross-Instructor Ownership Enforcement:** Restricted game/quiz duplication, deletion, question creation, and submission/attempt score overrides to the owning classroom instructor (or `ADMIN`), returning `403 Forbidden` for unauthorized instructors.
+### Fixed & Changed
+- Enforced classroom ownership checks on game/quiz duplication, deletion, question creation, and submission overrides so instructors cannot modify another instructor's section (`403`).
 
-## [0.3.0] - 2026-11
+## 0.3.0 - 2026-11
 
 ### Added
-- Dual-mode architecture separating self-paced **Adventure Mode** from instructor-managed **Classrooms**.
-- Configurable classroom category weights (`PATCH /api/admin/classes/:classroomId/weights`), weighted gradebook calculation, and CSV export (`GET /api/admin/classes/:classroomId/gradebook.csv`).
-- Algorithm Lab step-by-step trace visualizer and multi-algorithm performance benchmarking up to 100,000 elements.
+- Separated self-paced Adventure Mode from instructor-managed Classrooms.
+- Added configurable mission/quiz category weights per classroom, weighted gradebook calculation, and CSV export (`GET /api/admin/classes/:classroomId/gradebook.csv`).
+- Added step-by-step trace visualization and multi-algorithm performance benchmarks up to 100,000 items.

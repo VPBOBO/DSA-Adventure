@@ -1,104 +1,105 @@
 # API Reference
 
-All endpoints accept and return JSON unless noted otherwise (such as CSV gradebook exports). Protected routes require authentication via `Authorization: Bearer <token>` or an active auth cookie issued by `/api/auth/login`.
+All endpoints accept and return JSON except the CSV gradebook download. Protected endpoints expect a JWT via `Authorization: Bearer <token>` or the auth cookie set on login.
 
-## Authentication (`/api/auth`)
+## Auth (`/api/auth`)
 
-| Method | Endpoint | Access | Description |
-|---|---|---|---|
-| `POST` | `/api/auth/register` | Public | Register a new user account |
-| `POST` | `/api/auth/login` | Public | Authenticate credentials and issue JWT session |
-| `GET` | `/api/auth/me` | Authenticated | Return the active user's profile and role |
+| Method | Path | Access | Notes |
+| --- | --- | --- | --- |
+| `POST` | `/api/auth/register` | Public | Create a student account |
+| `POST` | `/api/auth/login` | Public | Verify credentials and return a JWT |
+| `GET` | `/api/auth/me` | Authenticated | Return current user info and role |
 
-## Topics, Progress & Adventure (`/api`)
+## Curriculum, Progress & Adventure (`/api`)
 
-| Method | Endpoint | Access | Description |
-|---|---|---|---|
-| `GET` | `/api/topics` | Authenticated | List all DSA curriculum topics |
-| `GET` | `/api/topics/:topicId` | Authenticated | Retrieve topic summary, algorithms, and materials |
-| `GET` | `/api/algorithms` | Authenticated | List available algorithms and complexity metadata |
-| `GET` | `/api/progress` | Authenticated | Get the current student's topic completion progress |
-| `PATCH` | `/api/progress` | Authenticated | Update topic completion status |
-| `GET` | `/api/adventure/leaderboard` | Authenticated | Fetch global Adventure Mode rankings |
-| `POST` | `/api/feedback` | Authenticated | Submit platform or lesson feedback |
+| Method | Path | Access | Notes |
+| --- | --- | --- | --- |
+| `GET` | `/api/topics` | Authenticated | List all DSA topics |
+| `GET` | `/api/topics/:topicId` | Authenticated | Get topic overview, data structures, and algorithms |
+| `GET` | `/api/algorithms` | Authenticated | List all algorithms with complexity and pseudocode |
+| `GET` | `/api/progress` | Authenticated | Get the current user's topic progress |
+| `PATCH` | `/api/progress` | Authenticated | Update status or points for a topic |
+| `GET` | `/api/adventure/leaderboard` | Authenticated | Top Adventure Mode scores |
+| `POST` | `/api/feedback` | Authenticated | Submit a 1-5 rating and optional comment |
 
 ## Algorithm Lab (`/api`)
 
-| Method | Endpoint | Access | Description |
-|---|---|---|---|
-| `POST` | `/api/datasets/generate` | Authenticated | Generate random, sorted, or reverse-sorted test arrays |
-| `POST` | `/api/algorithms/visualize` | Authenticated | Execute an algorithm and return step-by-step trace states |
-| `POST` | `/api/algorithms/performance` | Authenticated | Benchmark execution time and operations across algorithms |
+| Method | Path | Access | Notes |
+| --- | --- | --- | --- |
+| `POST` | `/api/datasets/generate` | Authenticated | Generate random, sorted, or reverse-sorted arrays |
+| `POST` | `/api/algorithms/visualize` | Authenticated | Run an algorithm and return step-by-step state snapshots |
+| `POST` | `/api/algorithms/performance` | Authenticated | Benchmark execution time and comparison/swap counts |
 
-## Student Classrooms & Challenges (`/api`)
+## Student Classrooms & Games (`/api`)
 
-| Method | Endpoint | Access | Description |
-|---|---|---|---|
-| `GET` | `/api/classes/me` | Authenticated | List classrooms the current student is enrolled in |
-| `POST` | `/api/classes/join` | Authenticated | Enroll in a classroom section using its `joinCode` |
-| `GET` | `/api/classes/:classroomId/leaderboard` | Authenticated | View classroom-specific student standings |
-| `GET` | `/api/games/adventure` | Authenticated | List standalone Adventure Mode challenges |
-| `GET` | `/api/games/classroom` | Authenticated | List challenges assigned to the student's classrooms |
-| `GET` | `/api/games/me` | Authenticated | Alias for classroom-assigned challenges |
-| `POST` | `/api/games/:gameId/submit` | Authenticated | Submit a challenge trace/solution for automated grading |
+| Method | Path | Access | Notes |
+| --- | --- | --- | --- |
+| `GET` | `/api/classes/me` | Authenticated | List sections the student has joined |
+| `POST` | `/api/classes/join` | Authenticated | Join a section using its `joinCode` |
+| `GET` | `/api/classes/:classroomId/leaderboard` | Authenticated | View rankings inside a joined section |
+| `GET` | `/api/games/adventure` | Authenticated | List global Adventure challenges |
+| `GET` | `/api/games/classroom` | Authenticated | List challenges assigned to the student's sections |
+| `GET` | `/api/games/me` | Authenticated | Alias for `/api/games/classroom` |
+| `POST` | `/api/games/:gameId/submit` | Authenticated | Submit a game answer and record the score |
 
-## Quizzes & Attempts (`/api`)
+## Quizzes (`/api`)
 
-| Method | Endpoint | Access | Description |
-|---|---|---|---|
-| `GET` | `/api/quizzes` | Authenticated | List Adventure and classroom quizzes visible to the user |
-| `GET` | `/api/quizzes/:quizId` | Authenticated | Fetch quiz metadata and questions |
-| `POST` | `/api/quizzes/:quizId/submit` | Authenticated | Submit quiz answers and compute score |
-| `GET` | `/api/quiz-attempts/me` | Authenticated | Retrieve the student's past quiz attempts and overrides |
+| Method | Path | Access | Notes |
+| --- | --- | --- | --- |
+| `GET` | `/api/quizzes` | Authenticated | List Adventure and enrolled classroom quizzes |
+| `GET` | `/api/quizzes/:quizId` | Authenticated | Get quiz details and questions |
+| `POST` | `/api/quizzes/:quizId/submit` | Authenticated | Submit quiz answers and grade attempt |
+| `GET` | `/api/quiz-attempts/me` | Authenticated | List the student's quiz attempts and instructor notes |
 
-## Instructor & Admin Management (`/api/admin`)
+## Instructor & Admin (`/api/admin`)
 
-Requires `INSTRUCTOR` or `ADMIN` role unless marked `ADMIN only`. Instructors may only modify classrooms, assignments, and submissions they own.
+All `/api/admin` routes require `INSTRUCTOR` or `ADMIN`. Instructors are restricted to classrooms, assignments, and submissions they own.
 
 ### Classrooms & Gradebooks
 
-| Method | Endpoint | Access | Description |
-|---|---|---|---|
-| `GET` | `/api/admin/classes` | Instructor / Admin | List managed classroom sections |
-| `GET` | `/api/admin/classes/overview` | Instructor / Admin | Fetch aggregate classroom enrollment and completion metrics |
-| `POST` | `/api/admin/classes` | Instructor / Admin | Create a new classroom section and join code |
-| `PATCH` | `/api/admin/classes/:classroomId/weights` | Instructor / Admin | Update category grading weights for a classroom |
-| `DELETE` | `/api/admin/classes/:classroomId` | Instructor / Admin | Delete an owned classroom section |
-| `GET` | `/api/admin/classes/:classroomId/gradebook` | Instructor / Admin | Compute weighted student grades for a section |
-| `GET` | `/api/admin/classes/:classroomId/gradebook.csv` | Instructor / Admin | Download section gradebook as a CSV file |
-| `POST` | `/api/admin/classes/:classroomId/enroll` | Instructor / Admin | Manually enroll a student in a classroom |
-| `DELETE` | `/api/admin/classes/:classroomId/enroll/:userId` | Instructor / Admin | Remove a student from a classroom |
+| Method | Path | Access | Notes |
+| --- | --- | --- | --- |
+| `GET` | `/api/admin/classes` | Instructor / Admin | List classrooms owned by the instructor (or all for Admin) |
+| `GET` | `/api/admin/classes/overview` | Instructor / Admin | Summary counts for sections, enrollments, and submissions |
+| `POST` | `/api/admin/classes` | Instructor / Admin | Create a new section and join code |
+| `PATCH` | `/api/admin/classes/:classroomId/weights` | Instructor / Admin | Set `mission_weight` and `quiz_weight` |
+| `DELETE` | `/api/admin/classes/:classroomId` | Instructor / Admin | Delete an owned section |
+| `GET` | `/api/admin/classes/:classroomId/gradebook` | Instructor / Admin | Calculate weighted student grades for a section |
+| `GET` | `/api/admin/classes/:classroomId/gradebook.csv` | Instructor / Admin | Export section gradebook as CSV |
+| `POST` | `/api/admin/classes/:classroomId/enroll` | Instructor / Admin | Add a student to a section |
+| `DELETE` | `/api/admin/classes/:classroomId/enroll/:userId` | Instructor / Admin | Remove a student from a section |
 
-### Games, Quizzes & Multi-Section Cloning
+### Games, Quizzes & Duplication
 
-| Method | Endpoint | Access | Description |
-|---|---|---|---|
-| `GET` | `/api/admin/games` | Instructor / Admin | List challenges visible to the instructor |
-| `POST` | `/api/admin/games` | Instructor / Admin | Create a new Adventure or classroom challenge |
-| `POST` | `/api/admin/games/:gameId/duplicate` | Instructor / Admin | Losslessly clone a game into target `classroomId` (`201`) |
-| `DELETE` | `/api/admin/games/:gameId` | Instructor / Admin | Delete an owned challenge |
-| `POST` | `/api/admin/quizzes` | Instructor / Admin | Create a new quiz |
-| `POST` | `/api/admin/quizzes/:quizId/duplicate` | Instructor / Admin | Clone a quiz and all its questions into target `classroomId` (`201`) |
+| Method | Path | Access | Notes |
+| --- | --- | --- | --- |
+| `GET` | `/api/admin/games` | Instructor / Admin | List games accessible to the instructor |
+| `POST` | `/api/admin/games` | Instructor / Admin | Create an Adventure or classroom game |
+| `POST` | `/api/admin/games/:gameId/duplicate` | Instructor / Admin | Copy a game into target `classroomId` (`201`) |
+| `DELETE` | `/api/admin/games/:gameId` | Instructor / Admin | Delete an owned game |
+| `POST` | `/api/admin/quizzes` | Instructor / Admin | Create a quiz |
+| `POST` | `/api/admin/quizzes/:quizId/duplicate` | Instructor / Admin | Copy a quiz and all its questions into target `classroomId` (`201`) |
 | `DELETE` | `/api/admin/quizzes/:quizId` | Instructor / Admin | Delete an owned quiz |
-| `POST` | `/api/admin/questions` | Instructor / Admin | Add a multiple-choice question to an owned quiz |
+| `POST` | `/api/admin/questions` | Instructor / Admin | Add a question to an owned quiz |
 
-### Submission Review & Overrides
+### Submission Review & Reports
 
-| Method | Endpoint | Access | Description |
-|---|---|---|---|
-| `PATCH` | `/api/admin/game-submissions/:submissionId` | Instructor / Admin | Set `instructor_override_score` and `instructor_note` on a submission |
-| `PATCH` | `/api/admin/quiz-attempts/:attemptId` | Instructor / Admin | Set `instructor_override_score` and `instructor_note` on a quiz attempt |
-| `GET` | `/api/admin/reports` | Instructor / Admin | Retrieve platform and classroom activity reports |
+| Method | Path | Access | Notes |
+| --- | --- | --- | --- |
+| `PATCH` | `/api/admin/game-submissions/:submissionId` | Instructor / Admin | Update `instructor_override_score` and `instructor_note` |
+| `PATCH` | `/api/admin/quiz-attempts/:attemptId` | Instructor / Admin | Update `instructor_override_score` and `instructor_note` |
+| `GET` | `/api/admin/reports` | Instructor / Admin | View activity reports across managed sections |
 
-### Platform Administration (`ADMIN` Only)
+### Admin-Only Operations
 
-| Method | Endpoint | Access | Description |
-|---|---|---|---|
+| Method | Path | Access | Notes |
+| --- | --- | --- | --- |
 | `GET` | `/api/admin/users` | Instructor / Admin | List user accounts |
-| `POST` | `/api/admin/users` | Admin only | Create a user with an explicit role |
-| `PATCH` | `/api/admin/users/:userId` | Admin only | Update user details or role |
-| `POST` | `/api/admin/topics` | Admin only | Create a new curriculum topic |
-| `PUT` | `/api/admin/topics/:topicId` | Admin only | Update an existing topic |
-| `DELETE` | `/api/admin/topics/:topicId` | Admin only | Delete a topic |
-| `POST` | `/api/admin/maintenance/reset-activity` | Admin only | Clear student submissions and quiz attempts |
-| `POST` | `/api/admin/maintenance/clean-slate` | Admin only | Reset database to clean curriculum state |
+| `POST` | `/api/admin/users` | Admin only | Create a user with a chosen role |
+| `PATCH` | `/api/admin/users/:userId` | Admin only | Edit user role, name, or active status |
+| `POST` | `/api/admin/topics` | Admin only | Add a curriculum topic |
+| `PUT` | `/api/admin/topics/:topicId` | Admin only | Edit a topic |
+| `DELETE` | `/api/admin/topics/:topicId` | Admin only | Remove a topic |
+| `DELETE` | `/api/admin/feedback/:feedbackId` | Admin only | Remove a feedback entry |
+| `POST` | `/api/admin/maintenance/reset-activity` | Admin only | Wipe student attempts, submissions, and progress |
+| `POST` | `/api/admin/maintenance/clean-slate` | Admin only | Reset the app back to clean curriculum data |
